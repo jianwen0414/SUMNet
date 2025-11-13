@@ -3,6 +3,9 @@ Telemetry Simulator for SUMNet
 Generates random sensor data and sends to backend for testing
 """
 
+from dotenv import load_dotenv
+load_dotenv()  # Load environment variables
+
 import requests
 import random
 import time
@@ -57,7 +60,11 @@ def send_telemetry(data: dict):
             result = response.json()
             print(f"✓ [{datetime.now().strftime('%H:%M:%S')}] Segment {data['segment_id']}")
             print(f"  Flow: {data['flow']}, Pressure: {data['pressure']}, Vibration: {data['vibration']}")
-            print(f"  Prediction: {result.get('risk_category')} risk ({result.get('leak_probability', 0):.2f})")
+            
+            # Display binary classification result
+            leak_value = result.get('leak_detected_value', 0)
+            leak_status = "LEAK DETECTED (1)" if leak_value == 1 else "No leak (0)"
+            print(f"  Prediction: {leak_status} → {result.get('risk_category')} risk")
             
             if result.get('workorder_id'):
                 print(f"  ⚠ Work Order Created: {result.get('workorder_id')}")
@@ -71,7 +78,7 @@ def send_telemetry(data: dict):
     except requests.exceptions.RequestException as e:
         print(f"✗ Network error: {e}")
 
-def run_simulation(num_readings: int = 10, interval: float = 2.0, leak_probability: float = 0.2):
+def run_simulation(num_readings: int = 10, interval: float = 2.0, leak_probability: float = 0.3):
     """
     Run continuous telemetry simulation
     
@@ -85,7 +92,7 @@ def run_simulation(num_readings: int = 10, interval: float = 2.0, leak_probabili
     print("=" * 60)
     print(f"Backend URL: {BACKEND_URL}")
     print(f"Generating {num_readings} readings with {interval}s interval")
-    print(f"Leak probability: {leak_probability * 100}%")
+    print(f"Leak scenario probability: {leak_probability * 100}%")
     print("=" * 60)
     print()
     
@@ -114,6 +121,6 @@ if __name__ == '__main__':
     # Parse command line arguments
     num_readings = int(sys.argv[1]) if len(sys.argv) > 1 else 10
     interval = float(sys.argv[2]) if len(sys.argv) > 2 else 2.0
-    leak_prob = float(sys.argv[3]) if len(sys.argv) > 3 else 0.2
+    leak_prob = float(sys.argv[3]) if len(sys.argv) > 3 else 0.3
     
     run_simulation(num_readings, interval, leak_prob)

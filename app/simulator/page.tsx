@@ -62,14 +62,14 @@ export default function SimulatorPage() {
 
       if (result.risk_category === "High") {
         toast({
-          title: "High risk detected!",
+          title: "Leak detected!",
           description: `Work order ${result.workorder_id} created and BPA workflow triggered.`,
           variant: "destructive",
         })
       } else {
         toast({
-          title: "Telemetry processed",
-          description: `Risk level: ${result.risk_category}`,
+          title: "No leak detected",
+          description: "System operating normally.",
         })
       }
     } catch (error) {
@@ -226,10 +226,10 @@ export default function SimulatorPage() {
                       <CheckCircle className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" />
                     )}
                     <div className="flex-1">
-                      <p className="font-semibold text-foreground">{lastResult.risk_category} Risk</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Leak probability: {(lastResult.leak_probability * 100).toFixed(1)}%
+                      <p className="font-semibold text-foreground">
+                        {lastResult.leak_detected ? "Leak Detected" : "No Leak Detected"}
                       </p>
+                      <p className="mt-1 text-sm text-muted-foreground">Risk Level: {lastResult.risk_category}</p>
                     </div>
                   </div>
 

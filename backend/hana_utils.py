@@ -35,13 +35,12 @@ class HANAConnection:
             raise Exception("Missing HANA credentials in environment variables")
         
         try:
+            # Simplified connection for HANA Cloud (works on Windows)
             self.connection = dbapi.connect(
                 address=self.host,
                 port=self.port,
                 user=self.user,
-                password=self.password,
-                encrypt=True,
-                sslValidateCertificate=False
+                password=self.password
             )
             print(f"✓ Connected to HANA Cloud at {self.host}")
             return self.connection
@@ -125,9 +124,17 @@ def insert_telemetry(sensor_id: str, segment_id: str, flow: float,
     return telemetry_id
 
 
-def insert_prediction(segment_id: str, leak_probability: float, 
+def insert_prediction(segment_id: str, leak_detected: int, 
                       risk_category: str, model_version: str = "v1.0") -> str:
-    """Insert prediction record into HANA"""
+    """
+    Insert prediction record into HANA
+    
+    Args:
+        segment_id: Pipeline segment identifier
+        leak_detected: Binary classification (1 = leak, 0 = no leak)
+        risk_category: Risk level (High/Low based on leak_detected)
+        model_version: Model version string
+    """
     pred_id = f"PRED-{uuid.uuid4().hex[:12].upper()}"
     timestamp = datetime.utcnow()
     
@@ -137,7 +144,8 @@ def insert_prediction(segment_id: str, leak_probability: float,
     """
     
     conn = get_hana_connection()
-    conn.execute_insert(query, (pred_id, segment_id, timestamp, leak_probability, 
+    # Store binary value (0 or 1) in LEAK_PROBABILITY column
+    conn.execute_insert(query, (pred_id, segment_id, timestamp, leak_detected, 
                                  risk_category, model_version))
     
     return pred_id
@@ -254,9 +262,9 @@ def get_summary_stats() -> Dict[str, Any]:
         "SELECT COUNT(*) as count FROM WORK_ORDERS WHERE STATUS = 'COMPLETED'"
     )
     
-    # Count high risk alerts
+    # Count high risk alerts (leak detected = 1)
     high_risk = conn.execute_query(
-        "SELECT COUNT(*) as count FROM PREDICTIONS WHERE RISK_CATEGORY = 'High'"
+        "SELECT COUNT(*) as count FROM PREDICTIONS WHERE LEAK_PROBABILITY = 1"
     )
     
     return {

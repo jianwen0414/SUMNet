@@ -3,6 +3,9 @@ SUMNet Flask Backend
 Main API server for water leak detection and maintenance coordination
 """
 
+from dotenv import load_dotenv
+load_dotenv()  # Load environment variables from .env file
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import requests
@@ -89,22 +92,25 @@ def ingest_telemetry():
                 }), 200
             
             prediction = ml_response.json()
-            leak_prob = prediction.get('leak_probability', 0.0)
-            risk_category = prediction.get('risk_category', 'Low')
+            # Binary classification: 1 = leak detected, 0 = no leak
+            leak_detected_value = prediction.get('leak_detected', 0)  # Expecting 0 or 1
+            leak_detected = bool(leak_detected_value)  # Convert to boolean for logic
+            risk_category = 'High' if leak_detected else 'Low'
             
-            print(f"[PREDICTION] Probability: {leak_prob:.2f}, Risk: {risk_category}")
+            print(f"[PREDICTION] Binary output: {leak_detected_value}, Leak: {leak_detected}, Risk: {risk_category}")
             
         except Exception as e:
             print(f"[ML MODEL] Exception: {e}")
-            # Use fallback prediction for demo
-            leak_prob = 0.75 if data['pressure'] < 2.0 else 0.15
-            risk_category = 'High' if leak_prob > 0.6 else 'Low'
-            print(f"[PREDICTION] Using fallback: {leak_prob:.2f}, {risk_category}")
+            # Fallback: use simple threshold-based classification
+            leak_detected_value = 1 if data['pressure'] < 2.0 else 0
+            leak_detected = bool(leak_detected_value)
+            risk_category = 'High' if leak_detected else 'Low'
+            print(f"[PREDICTION] Using fallback: Binary={leak_detected_value}, Leak={leak_detected}, Risk={risk_category}")
         
-        # 3. Insert prediction into HANA
+        # 3. Insert prediction into HANA (store binary 0/1 value)
         pred_id = insert_prediction(
             segment_id=data['segment_id'],
-            leak_probability=leak_prob,
+            leak_detected=leak_detected_value,  # Store 0 or 1
             risk_category=risk_category,
             model_version='v1.0'
         )
@@ -158,7 +164,8 @@ def ingest_telemetry():
             'success': True,
             'telemetry_id': telemetry_id,
             'prediction_id': pred_id,
-            'leak_probability': leak_prob,
+            'leak_detected': leak_detected,
+            'leak_detected_value': leak_detected_value,  # Binary 0 or 1
             'risk_category': risk_category,
             'alert_id': alert_id,
             'workorder_id': workorder_id,

@@ -3,6 +3,9 @@ SAP Build Process Automation (BPA) Test Script
 Verifies connectivity and workflow triggering
 """
 
+from dotenv import load_dotenv
+load_dotenv()  # Load environment variables from .env file
+
 import os
 import sys
 from bpa_client import get_bpa_client
@@ -16,17 +19,26 @@ def test_bpa_connection():
     
     # Check environment variables
     workflow_url = os.getenv('BPA_WORKFLOW_URL')
-    auth_token = os.getenv('BPA_AUTH_TOKEN')
+    client_id = os.getenv('BPA_CLIENT_ID')
+    client_secret = os.getenv('BPA_CLIENT_SECRET')
+    oauth_url = os.getenv('BPA_OAUTH_URL')
     
     print(f"\nBPA Workflow URL: {workflow_url or 'NOT SET'}")
-    print(f"BPA Auth Token: {'SET' if auth_token else 'NOT SET'}")
+    print(f"BPA Client ID: {'SET' if client_id else 'NOT SET'}")
+    print(f"BPA Client Secret: {'SET' if client_secret else 'NOT SET'}")
+    print(f"BPA OAuth URL: {oauth_url or 'NOT SET'}")
     print()
     
-    if not workflow_url or not auth_token:
-        print("❌ ERROR: BPA credentials not configured")
+    if not workflow_url:
+        print("❌ ERROR: BPA_WORKFLOW_URL not configured")
+        return False
+    
+    if not all([client_id, client_secret, oauth_url]):
+        print("❌ ERROR: OAuth credentials not configured")
         print("\nPlease set the following environment variables:")
-        print("  - BPA_WORKFLOW_URL")
-        print("  - BPA_AUTH_TOKEN")
+        print("  - BPA_CLIENT_ID")
+        print("  - BPA_CLIENT_SECRET")
+        print("  - BPA_OAUTH_URL")
         return False
     
     # Test workflow trigger
@@ -51,8 +63,8 @@ def test_bpa_connection():
         print(f"\nWorkflow Instance ID: {result.get('workflow_instance_id')}")
         print(f"Status Code: {result.get('status_code')}")
         
-        if result.get('retried'):
-            print("Note: Success on retry attempt")
+        if result.get('response'):
+            print(f"Response: {result.get('response')}")
         
         return True
     else:
