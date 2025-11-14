@@ -29,22 +29,22 @@ def generate_telemetry_data(segment_id: str, leak_scenario: bool = False):
         leak_scenario: If True, generates data indicating a leak
     """
     if leak_scenario:
-        # Leak indicators: low pressure, high flow, high vibration
-        flow = random.uniform(200, 350)  # Higher flow
-        pressure = random.uniform(1.2, 1.9)  # Lower pressure
-        vibration = random.uniform(0.4, 0.8)  # Higher vibration
+        # Leak indicators: low pressure, high flow rate, high temperature
+        flow_rate = random.uniform(200, 350)  # Higher flow (L/s)
+        pressure = random.uniform(1.2, 1.9)  # Lower pressure (bar)
+        temperature = random.uniform(25, 35)  # Higher temperature (°C)
     else:
         # Normal operation
-        flow = random.uniform(100, 180)
-        pressure = random.uniform(2.0, 3.5)
-        vibration = random.uniform(0.1, 0.3)
+        flow_rate = random.uniform(100, 180)  # Normal flow (L/s)
+        pressure = random.uniform(2.0, 3.5)   # Normal pressure (bar)
+        temperature = random.uniform(15, 22)  # Normal temperature (°C)
     
     return {
         'sensor_id': f'SENSOR-{segment_id}',
         'segment_id': segment_id,
-        'flow': round(flow, 2),
+        'flow_rate': round(flow_rate, 2),
         'pressure': round(pressure, 2),
-        'vibration': round(vibration, 3)
+        'temperature': round(temperature, 2)
     }
 
 def send_telemetry(data: dict):
@@ -53,13 +53,13 @@ def send_telemetry(data: dict):
         response = requests.post(
             f'{BACKEND_URL}/ingest-telemetry',
             json=data,
-            timeout=10
+            timeout=60  # Increased from 10 to 60 seconds
         )
         
         if response.status_code == 200:
             result = response.json()
             print(f"✓ [{datetime.now().strftime('%H:%M:%S')}] Segment {data['segment_id']}")
-            print(f"  Flow: {data['flow']}, Pressure: {data['pressure']}, Vibration: {data['vibration']}")
+            print(f"  Flow Rate: {data['flow_rate']} L/s, Pressure: {data['pressure']} bar, Temperature: {data['temperature']} °C")
             
             # Display binary classification result
             leak_value = result.get('leak_detected_value', 0)
@@ -73,8 +73,10 @@ def send_telemetry(data: dict):
             print()
             
         else:
-            print(f"✗ Error: {response.status_code} - {response.text}")
+            print(f"✗ Error: {response.status_code} - {response.text[:200]}")
             
+    except requests.exceptions.Timeout as e:
+        print(f"✗ Timeout error: Request took too long (>60s)")
     except requests.exceptions.RequestException as e:
         print(f"✗ Network error: {e}")
 

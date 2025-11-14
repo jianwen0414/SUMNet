@@ -106,20 +106,20 @@ def get_hana_connection():
 
 
 # Data access functions
-def insert_telemetry(sensor_id: str, segment_id: str, flow: float, 
-                     pressure: float, vibration: float) -> str:
+def insert_telemetry(sensor_id: str, segment_id: str, flow_rate: float, 
+                     pressure: float, temperature: float) -> str:
     """Insert telemetry record into HANA"""
     telemetry_id = f"TEL-{uuid.uuid4().hex[:12].upper()}"
     timestamp = datetime.utcnow()
     
     query = """
-    INSERT INTO TELEMETRY (TELEMETRY_ID, SENSOR_ID, SEGMENT_ID, TS, FLOW, PRESSURE, VIBRATION)
+    INSERT INTO TELEMETRY (TELEMETRY_ID, SENSOR_ID, SEGMENT_ID, TS, FLOW_RATE, PRESSURE, TEMPERATURE)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     """
     
     conn = get_hana_connection()
     conn.execute_insert(query, (telemetry_id, sensor_id, segment_id, timestamp, 
-                                 flow, pressure, vibration))
+                                 flow_rate, pressure, temperature))
     
     return telemetry_id
 

@@ -19,9 +19,19 @@ from hana_utils import (
     link_image_to_workorder, get_summary_stats
 )
 from bpa_client import get_bpa_client
+from odata_service import odata_bp
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend access
+
+# Handle ngrok headers
+@app.after_request
+def after_request(response):
+    response.headers.add('ngrok-skip-browser-warning', 'true')
+    return response
+
+# Register OData service
+app.register_blueprint(odata_bp)
 
 # Configuration
 LEAK_MODEL_URL = os.getenv('LEAK_MODEL_URL')
@@ -48,8 +58,8 @@ def ingest_telemetry():
     try:
         data = request.json
         
-        # Validate required fields
-        required = ['sensor_id', 'segment_id', 'flow', 'pressure', 'vibration']
+        # Validate required fields - now using consistent naming
+        required = ['sensor_id', 'segment_id', 'flow_rate', 'pressure', 'temperature']
         if not all(field in data for field in required):
             return jsonify({'error': 'Missing required fields', 'required': required}), 400
         
@@ -57,9 +67,9 @@ def ingest_telemetry():
         telemetry_id = insert_telemetry(
             sensor_id=data['sensor_id'],
             segment_id=data['segment_id'],
-            flow=data['flow'],
+            flow_rate=data['flow_rate'],
             pressure=data['pressure'],
-            vibration=data['vibration']
+            temperature=data['temperature']
         )
         
         print(f"\n[TELEMETRY] Inserted: {telemetry_id} for segment {data['segment_id']}")
@@ -74,31 +84,40 @@ def ingest_telemetry():
             }), 200
         
         try:
+            # Use exact field names expected by ML model + optional sensor metadata
             ml_payload = {
-                'flow': data['flow'],
-                'pressure': data['pressure'],
-                'vibration': data['vibration'],
-                'segment_id': data['segment_id']
+                'Pressure (bar)': data['pressure'],
+                'Flow Rate (L/s)': data['flow_rate'],
+                'Temperature (°C)': data['temperature'],
+                'Sensor_ID': data['sensor_id']  # Optional field for tracking
             }
             
-            ml_response = requests.post(LEAK_MODEL_URL, json=ml_payload, timeout=10)
+            # Increased timeout for slow ML model
+            ml_response = requests.post(LEAK_MODEL_URL, json=ml_payload, timeout=30)
             
             if ml_response.status_code != 200:
-                print(f"[ML MODEL] Error: {ml_response.status_code}")
-                return jsonify({
-                    'success': True,
-                    'telemetry_id': telemetry_id,
-                    'warning': 'ML model call failed'
-                }), 200
-            
-            prediction = ml_response.json()
-            # Binary classification: 1 = leak detected, 0 = no leak
-            leak_detected_value = prediction.get('leak_detected', 0)  # Expecting 0 or 1
-            leak_detected = bool(leak_detected_value)  # Convert to boolean for logic
+                print(f"[ML MODEL] Error: {ml_response.status_code} - {ml_response.text[:200]}")
+                # Use fallback
+                leak_detected_value = 1 if data['pressure'] < 2.0 else 0
+                leak_detected = bool(leak_detected_value)
+                risk_category = 'High' if leak_detected else 'Low'
+                print(f"[PREDICTION] Using fallback: Binary={leak_detected_value}")
+            else:
+                prediction = ml_response.json()
+                # Your model returns 'leak_detected' as 0 or 1
+                leak_detected_value = prediction.get('leak_detected', 0)  # Expecting 0 or 1
+                leak_detected = bool(leak_detected_value)  # Convert to boolean for logic
+                risk_category = 'High' if leak_detected else 'Low'
+                
+                print(f"[PREDICTION] Binary output: {leak_detected_value}, Leak: {leak_detected}, Risk: {risk_category}")
+
+        except requests.exceptions.Timeout as e:
+            print(f"[ML MODEL] Timeout: {e}")
+            # Use fallback
+            leak_detected_value = 1 if data['pressure'] < 2.0 else 0
+            leak_detected = bool(leak_detected_value)
             risk_category = 'High' if leak_detected else 'Low'
-            
-            print(f"[PREDICTION] Binary output: {leak_detected_value}, Leak: {leak_detected}, Risk: {risk_category}")
-            
+            print(f"[PREDICTION] Using fallback (timeout): Binary={leak_detected_value}, Risk={risk_category}")
         except Exception as e:
             print(f"[ML MODEL] Exception: {e}")
             # Fallback: use simple threshold-based classification

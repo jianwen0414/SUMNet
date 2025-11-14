@@ -18,9 +18,9 @@ export default function SimulatorPage() {
   const [telemetry, setTelemetry] = useState<TelemetryData>({
     sensor_id: "SENSOR-SIM-001",
     segment_id: "SEG-1001",
-    flow: 150.5,
+    flow_rate: 150.5,
     pressure: 2.3,
-    vibration: 0.25,
+    temperature: 18,
   })
 
   const handleInputChange = (field: keyof TelemetryData, value: string) => {
@@ -32,22 +32,22 @@ export default function SimulatorPage() {
 
   const generateRandomTelemetry = (leakScenario = false) => {
     if (leakScenario) {
-      // High risk scenario: low pressure, high flow, high vibration
+      // High risk scenario: low pressure, high flow, high temperature
       setTelemetry({
         sensor_id: `SENSOR-SIM-${Math.floor(Math.random() * 1000)}`,
         segment_id: `SEG-${1000 + Math.floor(Math.random() * 100)}`,
-        flow: Number.parseFloat((200 + Math.random() * 150).toFixed(2)),
+        flow_rate: Number.parseFloat((200 + Math.random() * 150).toFixed(2)),
         pressure: Number.parseFloat((1.2 + Math.random() * 0.7).toFixed(2)),
-        vibration: Number.parseFloat((0.4 + Math.random() * 0.4).toFixed(3)),
+        temperature: Number.parseFloat((25 + Math.random() * 10).toFixed(1)),
       })
     } else {
       // Normal scenario
       setTelemetry({
         sensor_id: `SENSOR-SIM-${Math.floor(Math.random() * 1000)}`,
         segment_id: `SEG-${1000 + Math.floor(Math.random() * 100)}`,
-        flow: Number.parseFloat((100 + Math.random() * 80).toFixed(2)),
+        flow_rate: Number.parseFloat((100 + Math.random() * 80).toFixed(2)),
         pressure: Number.parseFloat((2.0 + Math.random() * 1.5).toFixed(2)),
-        vibration: Number.parseFloat((0.1 + Math.random() * 0.2).toFixed(3)),
+        temperature: Number.parseFloat((15 + Math.random() * 7).toFixed(1)),
       })
     }
   }
@@ -152,13 +152,13 @@ export default function SimulatorPage() {
               </div>
 
               <div>
-                <Label htmlFor="flow">Flow (L/min)</Label>
+                <Label htmlFor="flow_rate">Flow Rate (L/s)</Label>
                 <Input
-                  id="flow"
+                  id="flow_rate"
                   type="number"
                   step="0.1"
-                  value={telemetry.flow}
-                  onChange={(e) => handleInputChange("flow", e.target.value)}
+                  value={telemetry.flow_rate}
+                  onChange={(e) => handleInputChange("flow_rate", e.target.value)}
                   className="mt-2"
                 />
                 <p className="mt-1 text-xs text-muted-foreground">Normal: 100-180, High risk: 200+</p>
@@ -178,16 +178,16 @@ export default function SimulatorPage() {
               </div>
 
               <div>
-                <Label htmlFor="vibration">Vibration (g)</Label>
+                <Label htmlFor="temperature">Temperature (°C)</Label>
                 <Input
-                  id="vibration"
+                  id="temperature"
                   type="number"
-                  step="0.01"
-                  value={telemetry.vibration}
-                  onChange={(e) => handleInputChange("vibration", e.target.value)}
+                  step="0.5"
+                  value={telemetry.temperature}
+                  onChange={(e) => handleInputChange("temperature", e.target.value)}
                   className="mt-2"
                 />
-                <p className="mt-1 text-xs text-muted-foreground">Normal: 0.1-0.3, High risk: 0.4+</p>
+                <p className="mt-1 text-xs text-muted-foreground">Normal: 15-22, High risk: 25+</p>
               </div>
 
               <div className="flex gap-2 pt-2">

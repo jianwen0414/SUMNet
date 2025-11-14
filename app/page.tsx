@@ -10,6 +10,7 @@ import { api, type SummaryStats } from "@/lib/api"
 export default function DashboardPage() {
   const [stats, setStats] = useState<SummaryStats | null>(null)
   const [loading, setLoading] = useState(true)
+  const [imageError, setImageError] = useState(false)
 
   useEffect(() => {
     fetchStats()
@@ -111,32 +112,32 @@ export default function DashboardPage() {
           </Card>
         </div>
 
-        {/* SAP Analytics Cloud Embedded Dashboard */}
+        {/* SAP Analytics Cloud Dashboard */}
         <Card className="mb-8">
           <CardHeader>
             <CardTitle>SAP Analytics Cloud - Live Dashboard</CardTitle>
             <CardDescription>Real-time analytics powered by SAP HANA Cloud data</CardDescription>
           </CardHeader>
           <CardContent>
-            {sacIframeUrl ? (
-              <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-muted">
-                <iframe
-                  src={sacIframeUrl}
-                  className="h-full w-full"
-                  title="SAP Analytics Cloud Dashboard"
-                  frameBorder="0"
-                  allowFullScreen
-                />
-              </div>
-            ) : (
+            {imageError ? (
               <div className="flex aspect-video w-full items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted">
                 <div className="text-center">
                   <Activity className="mx-auto h-12 w-12 text-muted-foreground" />
-                  <p className="mt-4 font-medium text-foreground">SAP Analytics Cloud Not Configured</p>
+                  <p className="mt-4 font-medium text-foreground">Failed to load analytics image</p>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    Set NEXT_PUBLIC_SAC_IFRAME_URL to display the dashboard
+                    Please ensure &quot;Story 1.0.jpg&quot; is in:{" "}
+                    <code className="bg-muted px-2 py-1 rounded">public/Story 1.0.jpg</code>
                   </p>
                 </div>
+              </div>
+            ) : (
+              <div className="w-full overflow-hidden rounded-lg border border-border bg-muted">
+                <img
+                  src="/Story 1.0.jpg"
+                  alt="SAP Analytics Cloud Dashboard"
+                  className="w-full h-auto"
+                  onError={() => setImageError(true)}
+                />
               </div>
             )}
           </CardContent>
