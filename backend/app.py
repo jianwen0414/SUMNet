@@ -20,6 +20,7 @@ from hana_utils import (
 )
 from bpa_client import get_bpa_client
 from odata_service import odata_bp
+from mock_image_qa import verify_pipe_image
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend access
@@ -255,36 +256,32 @@ def upload_image(workorder_id):
         image_file = request.files['image']
         uploaded_by = request.form.get('uploaded_by', DEFAULT_TECHNICIAN)
         
+        if not image_file.filename:
+            return jsonify({'error': 'No image file selected'}), 400
+        
         # For demo, we'll use a placeholder URL (in production, upload to blob storage)
         image_url = f"https://storage.sumnet.com/images/{workorder_id}/{image_file.filename}"
         
-        print(f"\n[IMAGE] Uploaded for workorder {workorder_id}")
+        print(f"\n[IMAGE] Uploaded for workorder {workorder_id}: {image_file.filename}")
         
-        # Call image classification model
-        if not IMAGE_MODEL_URL:
-            print("[WARNING] IMAGE_MODEL_URL not configured, using mock result")
+        # Use mock image QA service for demonstration
+        # TODO: Replace with actual ML model API call when ready
+        try:
+            # Mock verification based on filename
+            qa_result = verify_pipe_image(image_file.filename, image_file)
+            ai_leak_detected = qa_result['leak_detected']
+            ai_confidence = qa_result['confidence']
+            
+            print(f"[IMAGE QA] Filename: {image_file.filename}")
+            print(f"[IMAGE QA] Result: {qa_result['result']}")
+            print(f"[IMAGE QA] Leak detected: {ai_leak_detected}, Confidence: {ai_confidence:.2f}")
+            print(f"[IMAGE QA] Message: {qa_result['message']}")
+            
+        except Exception as e:
+            print(f"[IMAGE QA] Mock verification error: {e}")
+            # Fallback to default values
             ai_leak_detected = False
-            ai_confidence = 0.92
-        else:
-            try:
-                # Send image to ML model
-                files = {'image': (image_file.filename, image_file.stream, image_file.mimetype)}
-                ml_response = requests.post(IMAGE_MODEL_URL, files=files, timeout=15)
-                
-                if ml_response.status_code == 200:
-                    result = ml_response.json()
-                    ai_leak_detected = result.get('leak_detected', False)
-                    ai_confidence = result.get('confidence', 0.0)
-                else:
-                    print(f"[IMAGE MODEL] Error: {ml_response.status_code}")
-                    ai_leak_detected = False
-                    ai_confidence = 0.85
-            except Exception as e:
-                print(f"[IMAGE MODEL] Exception: {e}")
-                ai_leak_detected = False
-                ai_confidence = 0.85
-        
-        print(f"[IMAGE QA] Leak detected: {ai_leak_detected}, Confidence: {ai_confidence:.2f}")
+            ai_confidence = 0.85
         
         # Insert image record
         image_id = insert_image(
@@ -303,7 +300,7 @@ def upload_image(workorder_id):
             update_workorder_status(
                 workorder_id, 
                 'COMPLETED',
-                notes=f'Auto-closed: QA verified (confidence: {ai_confidence:.2f})'
+                notes=f'Auto-closed: QA verified - {qa_result.get("message", "No leak detected")} (confidence: {ai_confidence:.2f})'
             )
             status = 'COMPLETED'
             print(f"[WORKORDER] {workorder_id} auto-closed (QA passed)")
@@ -311,7 +308,7 @@ def upload_image(workorder_id):
             update_workorder_status(
                 workorder_id,
                 'NEEDS_REVIEW',
-                notes=f'Manual review required (leak still detected: {ai_leak_detected})'
+                notes=f'Manual review required - {qa_result.get("message", "Leak still detected")} (confidence: {ai_confidence:.2f})'
             )
             status = 'NEEDS_REVIEW'
             print(f"[WORKORDER] {workorder_id} requires manual review")
@@ -320,8 +317,11 @@ def upload_image(workorder_id):
             'success': True,
             'image_id': image_id,
             'workorder_id': workorder_id,
+            'filename': image_file.filename,
             'ai_leak_detected': ai_leak_detected,
             'ai_confidence': ai_confidence,
+            'qa_result': qa_result.get('result'),
+            'qa_message': qa_result.get('message'),
             'status': status
         }), 200
         
@@ -345,6 +345,93 @@ def get_summary():
         print(f"[ERROR] Failed to fetch summary: {e}")
         return jsonify({'error': str(e)}), 500
 
+
+@app.route('/telemetry', methods=['GET'])
+def get_telemetry():
+    """Get telemetry data with optional filters"""
+    try:
+        segment_id = request.args.get('segment_id')
+        sensor_id = request.args.get('sensor_id')
+        limit = int(request.args.get('limit', 50))
+        
+        from hana_utils import get_hana_connection
+        conn = get_hana_connection()
+        
+        query = "SELECT * FROM TELEMETRY WHERE 1=1"
+        params = []
+        
+        if segment_id:
+            query += " AND SEGMENT_ID = ?"
+            params.append(segment_id)
+        
+        if sensor_id:
+            query += " AND SENSOR_ID = ?"
+            params.append(sensor_id)
+        
+        query += f" ORDER BY TS DESC LIMIT {limit}"
+        
+        telemetry_data = conn.execute_query(query, tuple(params) if params else None)
+        
+        return jsonify({
+            'success': True,
+            'count': len(telemetry_data),
+            'telemetry': telemetry_data
+        }), 200
+        
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch telemetry: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/segments', methods=['GET'])
+def get_segments():
+    """Get list of unique segments"""
+    try:
+        from hana_utils import get_hana_connection
+        conn = get_hana_connection()
+        
+        segments = conn.execute_query(
+            "SELECT DISTINCT SEGMENT_ID FROM TELEMETRY ORDER BY SEGMENT_ID"
+        )
+        
+        return jsonify({
+            'success': True,
+            'segments': [s['SEGMENT_ID'] for s in segments]
+        }), 200
+        
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch segments: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/sensors', methods=['GET'])
+def get_sensors():
+    """Get list of unique sensors"""
+    try:
+        segment_id = request.args.get('segment_id')
+        
+        from hana_utils import get_hana_connection
+        conn = get_hana_connection()
+        
+        query = "SELECT DISTINCT SENSOR_ID FROM TELEMETRY"
+        params = []
+        
+        if segment_id:
+            query += " WHERE SEGMENT_ID = ?"
+            params.append(segment_id)
+        
+        query += " ORDER BY SENSOR_ID"
+        
+        sensors = conn.execute_query(query, tuple(params) if params else None)
+        
+        return jsonify({
+            'success': True,
+            'sensors': [s['SENSOR_ID'] for s in sensors]
+        }), 200
+        
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch sensors: {e}")
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))

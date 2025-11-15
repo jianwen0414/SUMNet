@@ -13,11 +13,13 @@ import { Droplets, ArrowLeft, Upload, Play, CheckCircle, AlertCircle } from "luc
 import Link from "next/link"
 import { api, type WorkOrder } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/lib/auth-context"
 
 export default function WorkOrderDetail() {
   const params = useParams()
   const router = useRouter()
   const { toast } = useToast()
+  const { technicianEmail, isAuthenticated } = useAuth()
   const workorderId = params.workorderId as string
 
   const [workOrder, setWorkOrder] = useState<WorkOrder | null>(null)
@@ -26,13 +28,22 @@ export default function WorkOrderDetail() {
   const [starting, setStarting] = useState(false)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
-  const technicianEmail = process.env.NEXT_PUBLIC_DEFAULT_TECHNICIAN || "tech@utility.com"
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!isAuthenticated) {
+      router.push("/technician/login")
+    }
+  }, [isAuthenticated, router])
 
   useEffect(() => {
-    fetchWorkOrder()
-  }, [workorderId])
+    if (isAuthenticated && technicianEmail) {
+      fetchWorkOrder()
+    }
+  }, [workorderId, isAuthenticated, technicianEmail])
 
   const fetchWorkOrder = async () => {
+    if (!technicianEmail) return
+    
     try {
       const response = await api.getWorkOrders(technicianEmail)
       const wo = response.workorders.find((w) => w.WORKORDER_ID === workorderId)
@@ -87,7 +98,7 @@ export default function WorkOrderDetail() {
   }
 
   const handleUploadImage = async () => {
-    if (!selectedFile) {
+    if (!selectedFile || !technicianEmail) {
       toast({
         title: "No image selected",
         description: "Please select an image to upload.",
@@ -100,17 +111,23 @@ export default function WorkOrderDetail() {
     try {
       const result = await api.uploadImage(workorderId, selectedFile, technicianEmail)
 
-      toast({
-        title: "Image uploaded successfully",
-        description: result.ai_leak_detected
-          ? "AI detected leak still present. Manual review required."
-          : "QA verification passed! Work order completed.",
-      })
+      if (result.ai_leak_detected) {
+        toast({
+          title: "Leak Still Detected",
+          description: `${result.qa_message || "AI detected leak still present. Additional repairs required."}`,
+          variant: "destructive",
+        })
+      } else {
+        toast({
+          title: "Verification Successful!",
+          description: `${result.qa_message || "QA verification passed! Work order completed."}`,
+        })
+      }
 
       // Refresh work order
       await fetchWorkOrder()
 
-      // If completed, redirect back to list
+      // If completed, redirect back to list after showing success message
       if (result.status === "COMPLETED") {
         setTimeout(() => {
           router.push("/technician")
@@ -284,10 +301,31 @@ export default function WorkOrderDetail() {
             {(workOrder.STATUS === "IN_PROGRESS" || workOrder.STATUS === "NEEDS_REVIEW") && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Upload Repair Photo</CardTitle>
-                  <CardDescription>Upload an image for AI-powered QA verification</CardDescription>
+                  <CardTitle>
+                    {workOrder.STATUS === "NEEDS_REVIEW" ? "Re-upload Repair Photo" : "Upload Repair Photo"}
+                  </CardTitle>
+                  <CardDescription>
+                    {workOrder.STATUS === "NEEDS_REVIEW" 
+                      ? "The previous image showed the leak was still present. Please upload a new image after additional repairs."
+                      : "Upload an image for AI-powered QA verification"
+                    }
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {workOrder.STATUS === "NEEDS_REVIEW" && (
+                    <div className="rounded-lg border border-orange-500/20 bg-orange-500/5 p-3">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="h-5 w-5 text-orange-600 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-medium text-orange-600">Manual Review Required</p>
+                          <p className="text-xs text-orange-600/80 mt-1">
+                            The AI detected the leak is still present in the uploaded image. Please perform additional repairs and upload a new verification image.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  
                   <div>
                     <Label htmlFor="image">Select Image</Label>
                     <Input id="image" type="file" accept="image/*" onChange={handleFileChange} className="mt-2" />
@@ -298,13 +336,46 @@ export default function WorkOrderDetail() {
 
                   <Button onClick={handleUploadImage} disabled={!selectedFile || uploading} className="w-full">
                     <Upload className="mr-2 h-4 w-4" />
-                    {uploading ? "Uploading..." : "Upload & Verify"}
+                    {uploading ? "Uploading..." : workOrder.STATUS === "NEEDS_REVIEW" ? "Re-upload & Verify" : "Upload & Verify"}
                   </Button>
 
                   <p className="text-xs text-muted-foreground">
-                    The AI model will analyze the image to verify if the leak has been fixed. If verified, the work
-                    order will be automatically completed.
+                    {workOrder.STATUS === "NEEDS_REVIEW" 
+                      ? "💡 Tips: Upload 'Pipe2.jpg' for a successful verification (demo). The AI will analyze the image to verify if the leak has been fixed."
+                      : "The AI model will analyze the image to verify if the leak has been fixed. If verified, the work order will be automatically completed."
+                    }
                   </p>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Needs Review Status */}
+            {workOrder.STATUS === "NEEDS_REVIEW" && (
+              <Card className="border-orange-500/20 bg-orange-500/5">
+                <CardHeader>
+                  <div className="flex items-center gap-3">
+                    <AlertCircle className="h-6 w-6 text-orange-600" />
+                    <div>
+                      <CardTitle className="text-orange-600">Manual Review Required</CardTitle>
+                      <CardDescription>QA verification detected leak still present</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2 text-sm">
+                    <p className="text-orange-800 dark:text-orange-200">
+                      The AI-powered quality assurance system detected that the pipe leak is still present in the uploaded repair image.
+                    </p>
+                    <div className="mt-4 rounded-md bg-background/50 p-3 border border-orange-500/20">
+                      <p className="font-medium text-orange-700 dark:text-orange-300">Next Steps:</p>
+                      <ul className="mt-2 space-y-1 text-orange-600 dark:text-orange-400 text-xs list-disc list-inside">
+                        <li>Perform additional repairs on the pipe</li>
+                        <li>Upload a new verification image using the form above</li>
+                        <li>The AI will re-verify the repair work</li>
+                        <li>Work order will auto-complete if verification passes</li>
+                      </ul>
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             )}
@@ -321,6 +392,19 @@ export default function WorkOrderDetail() {
                     </div>
                   </div>
                 </CardHeader>
+                <CardContent>
+                  <div className="space-y-2 text-sm">
+                    <p className="text-green-800 dark:text-green-200">
+                      The AI-powered quality assurance system has verified that the pipe leak has been successfully repaired.
+                    </p>
+                    {workOrder.NOTES && (
+                      <div className="mt-4 rounded-md bg-background/50 p-3 border border-green-500/20">
+                        <p className="font-medium text-green-700 dark:text-green-300">Completion Notes:</p>
+                        <p className="mt-1 text-xs text-green-600 dark:text-green-400">{workOrder.NOTES}</p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
               </Card>
             )}
           </div>

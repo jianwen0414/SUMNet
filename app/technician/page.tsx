@@ -1,28 +1,47 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Droplets, Clock, AlertCircle, CheckCircle2 } from "lucide-react"
+import { Droplets, Clock, AlertCircle, CheckCircle2, LogOut } from "lucide-react"
 import Link from "next/link"
 import { api, type WorkOrder } from "@/lib/api"
+import { useAuth } from "@/lib/auth-context"
 
 export default function TechnicianPortal() {
+  const router = useRouter()
+  const { technicianEmail, logout, isAuthenticated } = useAuth()
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<"all" | "pending" | "in_progress">("all")
+  const [filter, setFilter] = useState<"all" | "pending" | "in_progress" | "completed" | "needs_review">("all")
 
-  const technicianEmail = process.env.NEXT_PUBLIC_DEFAULT_TECHNICIAN || "tech@utility.com"
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (!isAuthenticated) {
+      router.push("/technician/login")
+    }
+  }, [isAuthenticated, router])
 
   useEffect(() => {
-    fetchWorkOrders()
-  }, [filter])
+    if (isAuthenticated && technicianEmail) {
+      fetchWorkOrders()
+    }
+  }, [filter, isAuthenticated, technicianEmail])
 
   const fetchWorkOrders = async () => {
+    if (!technicianEmail) return
+    
     setLoading(true)
     try {
-      const statusFilter = filter === "all" ? undefined : filter.toUpperCase()
+      let statusFilter: string | undefined = undefined
+      
+      if (filter === "pending") statusFilter = "PENDING"
+      else if (filter === "in_progress") statusFilter = "IN_PROGRESS"
+      else if (filter === "completed") statusFilter = "COMPLETED"
+      else if (filter === "needs_review") statusFilter = "NEEDS_REVIEW"
+      
       const response = await api.getWorkOrders(technicianEmail, statusFilter)
       setWorkOrders(response.workorders || [])
     } catch (error) {
@@ -30,6 +49,11 @@ export default function TechnicianPortal() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleLogout = () => {
+    logout()
+    router.push("/technician/login")
   }
 
   const getStatusColor = (status: string) => {
@@ -51,6 +75,10 @@ export default function TechnicianPortal() {
     return new Date(dateString).toLocaleString()
   }
 
+  if (!isAuthenticated || !technicianEmail) {
+    return null // Will redirect to login
+  }
+
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
@@ -67,16 +95,21 @@ export default function TechnicianPortal() {
               </div>
             </div>
 
-            <nav className="flex gap-4">
+            <nav className="flex gap-4 items-center">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-muted">
+                <span className="text-sm text-muted-foreground">Logged in as:</span>
+                <span className="text-sm font-medium text-foreground">{technicianEmail}</span>
+              </div>
               <Link href="/">
                 <Button variant="ghost">Dashboard</Button>
-              </Link>
-              <Link href="/technician">
-                <Button variant="ghost">Technician Portal</Button>
               </Link>
               <Link href="/simulator">
                 <Button variant="outline">Simulator</Button>
               </Link>
+              <Button variant="outline" onClick={handleLogout}>
+                <LogOut className="mr-2 h-4 w-4" />
+                Logout
+              </Button>
             </nav>
           </div>
         </div>
@@ -99,6 +132,12 @@ export default function TechnicianPortal() {
           </Button>
           <Button variant={filter === "in_progress" ? "default" : "outline"} onClick={() => setFilter("in_progress")}>
             In Progress
+          </Button>
+          <Button variant={filter === "completed" ? "default" : "outline"} onClick={() => setFilter("completed")}>
+            Completed
+          </Button>
+          <Button variant={filter === "needs_review" ? "default" : "outline"} onClick={() => setFilter("needs_review")}>
+            Needs Review
           </Button>
         </div>
 

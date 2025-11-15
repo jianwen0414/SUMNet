@@ -32,6 +32,16 @@ export interface SummaryStats {
   high_risk_segments: number
 }
 
+export interface TelemetryRecord {
+  TELEMETRY_ID: string
+  SENSOR_ID: string
+  SEGMENT_ID: string
+  TS: string
+  FLOW_RATE: number
+  PRESSURE: number
+  TEMPERATURE: number
+}
+
 export const api = {
   async ingestTelemetry(data: TelemetryData) {
     const response = await fetch(`${API_BASE_URL}/ingest-telemetry`, {
@@ -92,6 +102,44 @@ export const api = {
 
   async getSummary(): Promise<{ stats: SummaryStats }> {
     const response = await fetch(`${API_BASE_URL}/summary`)
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+
+  async getTelemetry(segmentId?: string, sensorId?: string, limit: number = 50): Promise<{ telemetry: TelemetryRecord[] }> {
+    const params = new URLSearchParams()
+    if (segmentId) params.append("segment_id", segmentId)
+    if (sensorId) params.append("sensor_id", sensorId)
+    params.append("limit", limit.toString())
+
+    const response = await fetch(`${API_BASE_URL}/telemetry?${params.toString()}`)
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+
+  async getSegments(): Promise<{ segments: string[] }> {
+    const response = await fetch(`${API_BASE_URL}/segments`)
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+
+  async getSensors(segmentId?: string): Promise<{ sensors: string[] }> {
+    const params = new URLSearchParams()
+    if (segmentId) params.append("segment_id", segmentId)
+
+    const response = await fetch(`${API_BASE_URL}/sensors?${params.toString()}`)
 
     if (!response.ok) {
       throw new Error(`API error: ${response.statusText}`)
