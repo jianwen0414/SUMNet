@@ -8,7 +8,7 @@ const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "SUMNet - Smart Utility Monitoring Network",
+  title: "Rapid Seal - Smart Utility Monitoring Network",
   description: "Water leak detection and maintenance coordination system integrated with SAP BTP",
   generator: "v0.app",
   icons: {

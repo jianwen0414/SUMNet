@@ -1,4 +1,4 @@
-# SUMNet - Smart Utility Monitoring Network
+# Rapid Seal - Smart Utility Monitoring Network
 
 Complete working prototype for water leak detection and maintenance coordination system integrated with SAP Business Technology Platform (BTP).
 
@@ -154,5 +154,3 @@ Navigate to http://localhost:3000/simulator in the frontend
 
 For issues or questions, refer to the backend and frontend README files in their respective directories.
 \`\`\`
-
-```json file="" isHidden

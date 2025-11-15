@@ -1,5 +1,5 @@
 /**
- * API client for SUMNet backend
+ * API client for Rapid Seal backend
  */
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:5000"

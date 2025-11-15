@@ -19,7 +19,7 @@ export default function AnalyticsPage() {
                 <Droplets className="h-6 w-6 text-primary-foreground" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-foreground">SUMNet</h1>
+                <h1 className="text-xl font-bold text-foreground">Rapid Seal</h1>
                 <p className="text-sm text-muted-foreground">Analytics Dashboard</p>
               </div>
             </div>

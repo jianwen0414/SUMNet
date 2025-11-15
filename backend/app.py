@@ -86,9 +86,9 @@ def ingest_telemetry():
         try:
             # Use exact field names expected by ML model + optional sensor metadata
             ml_payload = {
-                'Pressure (bar)': data['pressure'],
-                'Flow Rate (L/s)': data['flow_rate'],
-                'Temperature (°C)': data['temperature'],
+                'pressure': data['pressure'],
+                'flow_rate': data['flow_rate'],
+                'temperature': data['temperature'],
                 'Sensor_ID': data['sensor_id']  # Optional field for tracking
             }
             
