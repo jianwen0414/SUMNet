@@ -22,6 +22,10 @@ export default function SimulatorPage() {
     pressure: 2.3,
     temperature: 18,
   })
+  
+  const [assignedTo, setAssignedTo] = useState(
+    process.env.NEXT_PUBLIC_DEFAULT_TECHNICIAN || "jianwen0414@gmail.com"
+  )
 
   const handleInputChange = (field: keyof TelemetryData, value: string) => {
     setTelemetry((prev) => ({
@@ -57,13 +61,19 @@ export default function SimulatorPage() {
     setLastResult(null)
 
     try {
-      const result = await api.ingestTelemetry(telemetry)
+      // Include assigned_to in telemetry data
+      const telemetryWithTechnician = {
+        ...telemetry,
+        assigned_to: assignedTo,
+      }
+      
+      const result = await api.ingestTelemetry(telemetryWithTechnician)
       setLastResult(result)
 
       if (result.risk_category === "High") {
         toast({
           title: "Leak detected!",
-          description: `Work order ${result.workorder_id} created and BPA workflow triggered.`,
+          description: `Work order ${result.workorder_id} created and assigned to ${result.assigned_to}`,
           variant: "destructive",
         })
       } else {
@@ -149,6 +159,21 @@ export default function SimulatorPage() {
                   placeholder="SEG-1001"
                   className="mt-2"
                 />
+              </div>
+              
+              <div>
+                <Label htmlFor="assigned_to">Assigned Technician Email</Label>
+                <Input
+                  id="assigned_to"
+                  type="email"
+                  value={assignedTo}
+                  onChange={(e) => setAssignedTo(e.target.value)}
+                  placeholder="technician@example.com"
+                  className="mt-2"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Work orders will be assigned to this technician if high risk is detected
+                </p>
               </div>
 
               <div>
@@ -253,6 +278,10 @@ export default function SimulatorPage() {
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Work Order ID:</span>
                           <span className="font-mono text-foreground">{lastResult.workorder_id}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Assigned To:</span>
+                          <span className="font-mono text-foreground">{lastResult.assigned_to}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">BPA Triggered:</span>

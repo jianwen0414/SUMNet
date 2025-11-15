@@ -7,9 +7,10 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:50
 export interface TelemetryData {
   sensor_id: string
   segment_id: string
-  flow: number
+  flow_rate: number
   pressure: number
-  vibration: number
+  temperature: number
+  assigned_to?: string // Optional technician email
 }
 
 export interface WorkOrder {

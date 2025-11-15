@@ -63,6 +63,10 @@ def ingest_telemetry():
         if not all(field in data for field in required):
             return jsonify({'error': 'Missing required fields', 'required': required}), 400
         
+        # Get technician email from request or use default
+        assigned_technician = data.get('assigned_to', DEFAULT_TECHNICIAN)
+        print(f"\n[TECHNICIAN] Work order will be assigned to: {assigned_technician}")
+        
         # 1. Insert telemetry into HANA
         telemetry_id = insert_telemetry(
             sensor_id=data['sensor_id'],
@@ -148,14 +152,14 @@ def ingest_telemetry():
                 pred_id=pred_id
             )
             
-            # Create work order
+            # Create work order with custom technician
             workorder_id = create_workorder(
                 segment_id=data['segment_id'],
                 alert_id=alert_id,
-                assigned_to=DEFAULT_TECHNICIAN
+                assigned_to=assigned_technician  # Use custom technician
             )
             
-            print(f"[WORKORDER] Created: {workorder_id} assigned to {DEFAULT_TECHNICIAN}")
+            print(f"[WORKORDER] Created: {workorder_id} assigned to {assigned_technician}")
             
             # Trigger BPA workflow
             bpa_client = get_bpa_client()
@@ -163,7 +167,7 @@ def ingest_telemetry():
                 segment_id=data['segment_id'],
                 workorder_id=workorder_id,
                 risk=risk_category,
-                technician_email=DEFAULT_TECHNICIAN
+                technician_email=assigned_technician  # Use custom technician
             )
             
             if workflow_result['success']:
@@ -184,10 +188,11 @@ def ingest_telemetry():
             'telemetry_id': telemetry_id,
             'prediction_id': pred_id,
             'leak_detected': leak_detected,
-            'leak_detected_value': leak_detected_value,  # Binary 0 or 1
+            'leak_detected_value': leak_detected_value,
             'risk_category': risk_category,
             'alert_id': alert_id,
             'workorder_id': workorder_id,
+            'assigned_to': assigned_technician,  # Return assigned technician
             'bpa_triggered': workflow_result['success'] if workflow_result else False,
             'bpa_workflow_id': workflow_result.get('workflow_instance_id') if workflow_result else None
         }), 200
