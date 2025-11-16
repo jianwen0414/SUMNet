@@ -20,7 +20,7 @@ from hana_utils import (
 )
 from bpa_client import get_bpa_client
 from odata_service import odata_bp
-from mock_image_qa import verify_pipe_image
+from image_qa import verify_pipe_image
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend access
