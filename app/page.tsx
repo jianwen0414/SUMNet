@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Droplets, AlertTriangle, CheckCircle, Activity, Filter, RefreshCw } from "lucide-react"
+import { Droplets, AlertTriangle, CheckCircle, Activity, Filter, RefreshCw, Zap } from "lucide-react"
 import Link from "next/link"
 import { api, type SummaryStats, type TelemetryRecord } from "@/lib/api"
 import {
@@ -14,6 +14,31 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { motion, AnimatePresence } from "framer-motion"
+
+// Animation variants
+const containerVariants = {
+  hidden: { opacity: 0 },
+  visible: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.1
+    }
+  }
+}
+
+const itemVariants = {
+  hidden: { y: 20, opacity: 0 },
+  visible: {
+    y: 0,
+    opacity: 1,
+    transition: {
+      type: "spring",
+      stiffness: 100,
+      damping: 15
+    }
+  }
+}
 
 export default function DashboardPage() {
   const [stats, setStats] = useState<SummaryStats | null>(null)
@@ -26,6 +51,7 @@ export default function DashboardPage() {
   const [sensors, setSensors] = useState<string[]>([])
   const [selectedSegment, setSelectedSegment] = useState<string>("all")
   const [selectedSensor, setSelectedSensor] = useState<string>("all")
+  const [selectedRisk, setSelectedRisk] = useState<"all" | "High" | "Medium" | "Normal">("all")
   const [telemetryLoading, setTelemetryLoading] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(true)
 
@@ -116,33 +142,37 @@ export default function DashboardPage() {
     return { level: "Normal", color: "text-green-600" }
   }
 
-  const sacIframeUrl = process.env.NEXT_PUBLIC_SAC_IFRAME_URL || ""
+  const filteredTelemetry = telemetry.filter(record => {
+    if (selectedRisk === "all") return true
+    const risk = getRiskLevel(record.FLOW_RATE, record.PRESSURE, record.TEMPERATURE)
+    return risk.level === selectedRisk
+  })
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen">
       {/* Header */}
-      <header className="border-b border-border bg-card">
+      <header className="sticky top-0 z-50 border-b border-white/20 bg-white/70 backdrop-blur-xl shadow-sm">
         <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary">
-                <Droplets className="h-6 w-6 text-primary-foreground" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-cyan-400 shadow-lg shadow-blue-500/20">
+                <Droplets className="h-6 w-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-foreground">Rapid Seal</h1>
+                <h1 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-cyan-600">Rapid Seal</h1>
                 <p className="text-sm text-muted-foreground">Smart Utility Monitoring</p>
               </div>
             </div>
 
-            <nav className="flex gap-4">
+            <nav className="flex gap-2">
               <Link href="/">
-                <Button variant="ghost">Dashboard</Button>
+                <Button variant="ghost" className="hover:bg-blue-50 hover:text-blue-600">Dashboard</Button>
               </Link>
               <Link href="/technician">
-                <Button variant="ghost">Technician Portal</Button>
+                <Button variant="ghost" className="hover:bg-blue-50 hover:text-blue-600">Technician Portal</Button>
               </Link>
               <Link href="/simulator">
-                <Button variant="outline">Simulator</Button>
+                <Button variant="outline" className="border-blue-200 hover:bg-blue-50 hover:text-blue-600">Simulator</Button>
               </Link>
             </nav>
           </div>
@@ -150,221 +180,319 @@ export default function DashboardPage() {
       </header>
 
       <main className="container mx-auto px-6 py-8">
-        {/* Page Title */}
-        <div className="mb-8">
-          <h2 className="text-3xl font-bold text-foreground">System Dashboard</h2>
-          <p className="mt-2 text-muted-foreground">
-            Real-time monitoring and analytics for water distribution network
-          </p>
-        </div>
+        {/* Hero Section */}
+        <motion.div 
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="mb-8 flex items-center justify-between"
+        >
+          <div>
+            <h2 className="text-4xl font-bold text-slate-800 tracking-tight">System Dashboard</h2>
+            <p className="mt-2 text-slate-500 text-lg">
+              Real-time monitoring and analytics for water distribution network
+            </p>
+          </div>
+          <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-white/60 backdrop-blur-md border border-white/40 shadow-sm">
+            <div className="relative flex h-3 w-3">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+            </div>
+            <span className="text-sm font-medium text-slate-600">System Status: Optimal</span>
+          </div>
+        </motion.div>
 
-        {/* KPI Cards */}
-        <div className="mb-8 grid gap-6 md:grid-cols-3">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Open Work Orders</CardTitle>
-              <Activity className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-foreground">{loading ? "..." : stats?.open_workorders || 0}</div>
-              <p className="mt-1 text-xs text-muted-foreground">Pending and in-progress maintenance</p>
-            </CardContent>
-          </Card>
+        {/* Bento Grid Layout */}
+        <motion.div 
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8"
+        >
+          {/* KPI Cards */}
+          <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }} className="h-full">
+            <Card className="h-full bg-white/60 backdrop-blur-xl border-white/40 shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden group">
+              <div className="absolute inset-0 bg-gradient-to-br from-blue-50/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+              <CardHeader className="flex flex-row items-center justify-between pb-2 relative">
+                <CardTitle className="text-sm font-medium text-slate-500">Open Work Orders</CardTitle>
+                <div className="p-2 rounded-lg bg-blue-100/50 text-blue-600">
+                  <Activity className="h-4 w-4" />
+                </div>
+              </CardHeader>
+              <CardContent className="relative">
+                <div className="text-4xl font-bold text-slate-800">{loading ? "..." : stats?.open_workorders || 0}</div>
+                <p className="mt-1 text-xs text-slate-500">Pending and in-progress maintenance</p>
+              </CardContent>
+            </Card>
+          </motion.div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Completed Orders</CardTitle>
-              <CheckCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-foreground">
-                {loading ? "..." : stats?.completed_workorders || 0}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Successfully resolved issues</p>
-            </CardContent>
-          </Card>
+          <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }} className="h-full">
+            <Card className="h-full bg-white/60 backdrop-blur-xl border-white/40 shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden group">
+              <div className="absolute inset-0 bg-gradient-to-br from-teal-50/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+              <CardHeader className="flex flex-row items-center justify-between pb-2 relative">
+                <CardTitle className="text-sm font-medium text-slate-500">Completed Orders</CardTitle>
+                <div className="p-2 rounded-lg bg-teal-100/50 text-teal-600">
+                  <CheckCircle className="h-4 w-4" />
+                </div>
+              </CardHeader>
+              <CardContent className="relative">
+                <div className="text-4xl font-bold text-slate-800">
+                  {loading ? "..." : stats?.completed_workorders || 0}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Successfully resolved issues</p>
+              </CardContent>
+            </Card>
+          </motion.div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">High Risk Segments</CardTitle>
-              <AlertTriangle className="h-4 w-4 text-destructive" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-destructive">
-                {loading ? "..." : stats?.high_risk_segments || 0}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Segments requiring attention</p>
-            </CardContent>
-          </Card>
-        </div>
+          <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }} className="h-full">
+            <Card className="h-full bg-white/60 backdrop-blur-xl border-white/40 shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden group">
+              <div className="absolute inset-0 bg-gradient-to-br from-red-50/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+              <CardHeader className="flex flex-row items-center justify-between pb-2 relative">
+                <CardTitle className="text-sm font-medium text-slate-500">High Risk Segments</CardTitle>
+                <div className="p-2 rounded-lg bg-red-100/50 text-red-600">
+                  <AlertTriangle className="h-4 w-4" />
+                </div>
+              </CardHeader>
+              <CardContent className="relative">
+                <div className="text-4xl font-bold text-red-600">
+                  {loading ? "..." : stats?.high_risk_segments || 0}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">Segments requiring attention</p>
+              </CardContent>
+            </Card>
+          </motion.div>
+        </motion.div>
 
         {/* Live Telemetry Data */}
-        <Card className="mb-8">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>Live Telemetry Data</CardTitle>
-                <CardDescription>Real-time sensor readings from HANA Cloud</CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setAutoRefresh(!autoRefresh)}
-                  className={autoRefresh ? "bg-primary/10" : ""}
-                >
-                  <RefreshCw className={`mr-2 h-4 w-4 ${autoRefresh ? "animate-spin" : ""}`} />
-                  {autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}
-                </Button>
-                <Button variant="outline" size="sm" onClick={fetchTelemetry} disabled={telemetryLoading}>
-                  <RefreshCw className={`mr-2 h-4 w-4 ${telemetryLoading ? "animate-spin" : ""}`} />
-                  Refresh
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {/* Filters */}
-            <div className="mb-4 flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <Filter className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm font-medium">Filters:</span>
-              </div>
-              <Select value={selectedSegment} onValueChange={setSelectedSegment}>
-                <SelectTrigger className="w-[200px]">
-                  <SelectValue placeholder="Select Segment" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Segments</SelectItem>
-                  {segments.map((segment) => (
-                    <SelectItem key={segment} value={segment}>
-                      {segment}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              
-              <Select value={selectedSensor} onValueChange={setSelectedSensor}>
-                <SelectTrigger className="w-[200px]">
-                  <SelectValue placeholder="Select Sensor" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Sensors</SelectItem>
-                  {sensors.map((sensor) => (
-                    <SelectItem key={sensor} value={sensor}>
-                      {sensor}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              
-              <Badge variant="outline" className="ml-auto">
-                {telemetry.length} records
-              </Badge>
-            </div>
-
-            {/* Telemetry Table */}
-            <div className="rounded-md border">
-              <div className="max-h-[500px] overflow-auto">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 bg-muted/50 backdrop-blur">
-                    <tr className="border-b">
-                      <th className="px-4 py-3 text-left font-medium">Timestamp</th>
-                      <th className="px-4 py-3 text-left font-medium">Segment</th>
-                      <th className="px-4 py-3 text-left font-medium">Sensor</th>
-                      <th className="px-4 py-3 text-right font-medium">Flow (L/s)</th>
-                      <th className="px-4 py-3 text-right font-medium">Pressure (bar)</th>
-                      <th className="px-4 py-3 text-right font-medium">Temp (°C)</th>
-                      <th className="px-4 py-3 text-center font-medium">Risk</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {telemetry.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                          {telemetryLoading ? "Loading telemetry data..." : "No telemetry data found"}
-                        </td>
-                      </tr>
-                    ) : (
-                      telemetry.map((record) => {
-                        const risk = getRiskLevel(record.FLOW_RATE, record.PRESSURE, record.TEMPERATURE)
-                        return (
-                          <tr key={record.TELEMETRY_ID} className="border-b hover:bg-muted/50 transition-colors">
-                            <td className="px-4 py-3 font-mono text-xs">{formatDate(record.TS)}</td>
-                            <td className="px-4 py-3">
-                              <Badge variant="outline">{record.SEGMENT_ID}</Badge>
-                            </td>
-                            <td className="px-4 py-3">
-                              <code className="text-xs">{record.SENSOR_ID}</code>
-                            </td>
-                            <td className="px-4 py-3 text-right font-mono">{record.FLOW_RATE.toFixed(2)}</td>
-                            <td className="px-4 py-3 text-right font-mono">{record.PRESSURE.toFixed(2)}</td>
-                            <td className="px-4 py-3 text-right font-mono">{record.TEMPERATURE.toFixed(1)}</td>
-                            <td className="px-4 py-3 text-center">
-                              <Badge
-                                variant={risk.level === "High" ? "destructive" : "outline"}
-                                className={risk.level === "Normal" ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
-                              >
-                                {risk.level}
-                              </Badge>
-                            </td>
-                          </tr>
-                        )
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* SAP Analytics Cloud Dashboard */}
-        <Card className="mb-8">
-          <CardHeader>
-            <CardTitle>SAP Analytics Cloud - Live Dashboard</CardTitle>
-            <CardDescription>Real-time analytics powered by SAP HANA Cloud data</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {imageError ? (
-              <div className="flex aspect-video w-full items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted">
-                <div className="text-center">
-                  <Activity className="mx-auto h-12 w-12 text-muted-foreground" />
-                  <p className="mt-4 font-medium text-foreground">Failed to load analytics image</p>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    Please ensure &quot;Story 1.0.jpg&quot; is in:{" "}
-                    <code className="bg-muted px-2 py-1 rounded">public/Story 1.0.jpg</code>
-                  </p>
+        <motion.div 
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.3 }}
+        >
+          <Card className="mb-8 bg-white/70 backdrop-blur-xl border-white/40 shadow-xl rounded-3xl overflow-hidden">
+            <CardHeader className="border-b border-slate-100 bg-white/40">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-xl text-slate-800">Live Telemetry Data</CardTitle>
+                  <CardDescription className="text-slate-500">Real-time sensor readings from HANA Cloud</CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAutoRefresh(!autoRefresh)}
+                    className={`transition-all duration-300 ${autoRefresh ? "bg-blue-50 text-blue-600 border-blue-200" : "bg-white/50"}`}
+                  >
+                    <RefreshCw className={`mr-2 h-4 w-4 ${autoRefresh ? "animate-spin" : ""}`} />
+                    {autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}
+                  </Button>
+                  <Button 
+                    variant="outline" 
+                    size="sm" 
+                    onClick={fetchTelemetry} 
+                    disabled={telemetryLoading}
+                    className="bg-white/50 hover:bg-blue-50 hover:text-blue-600 transition-colors"
+                  >
+                    <RefreshCw className={`mr-2 h-4 w-4 ${telemetryLoading ? "animate-spin" : ""}`} />
+                    Refresh
+                  </Button>
                 </div>
               </div>
-            ) : (
-              <div className="w-full overflow-hidden rounded-lg border border-border bg-muted">
-                <img
-                  src="/Story 1.0.jpg"
-                  alt="SAP Analytics Cloud Dashboard"
-                  className="w-full h-auto"
-                  onError={() => setImageError(true)}
-                />
+            </CardHeader>
+            <CardContent className="p-6">
+              {/* Filters */}
+              <div className="mb-6 flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-slate-50/50 border border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Filter className="h-4 w-4 text-slate-500" />
+                  <span className="text-sm font-medium text-slate-700">Filters:</span>
+                </div>
+                <Select value={selectedSegment} onValueChange={setSelectedSegment}>
+                  <SelectTrigger className="w-[180px] bg-white border-slate-200">
+                    <SelectValue placeholder="Select Segment" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Segments</SelectItem>
+                    {segments.map((segment) => (
+                      <SelectItem key={segment} value={segment}>
+                        {segment}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                
+                <Select value={selectedSensor} onValueChange={setSelectedSensor}>
+                  <SelectTrigger className="w-[180px] bg-white border-slate-200">
+                    <SelectValue placeholder="Select Sensor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sensors</SelectItem>
+                    {sensors.map((sensor) => (
+                      <SelectItem key={sensor} value={sensor}>
+                        {sensor}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select value={selectedRisk} onValueChange={(value: "all" | "High" | "Medium" | "Normal") => setSelectedRisk(value)}>
+                  <SelectTrigger className="w-[180px] bg-white border-slate-200">
+                    <SelectValue placeholder="Risk Level" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Risks</SelectItem>
+                    <SelectItem value="High">High Risk</SelectItem>
+                    <SelectItem value="Medium">Medium Risk</SelectItem>
+                    <SelectItem value="Normal">Normal</SelectItem>
+                  </SelectContent>
+                </Select>
+                
+                <Badge variant="outline" className="ml-auto bg-white text-slate-600 border-slate-200">
+                  {filteredTelemetry.length} records
+                </Badge>
               </div>
-            )}
-          </CardContent>
-        </Card>
+
+              {/* Telemetry Table */}
+              <div className="rounded-2xl border border-slate-100 overflow-hidden bg-white/40">
+                <div className="max-h-[500px] overflow-auto custom-scrollbar">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-blue-50/80 backdrop-blur-md z-10">
+                      <tr className="border-b border-blue-100">
+                        <th className="px-6 py-4 text-left font-semibold text-slate-700">Timestamp</th>
+                        <th className="px-6 py-4 text-left font-semibold text-slate-700">Segment</th>
+                        <th className="px-6 py-4 text-left font-semibold text-slate-700">Sensor</th>
+                        <th className="px-6 py-4 text-right font-semibold text-slate-700">Flow (L/s)</th>
+                        <th className="px-6 py-4 text-right font-semibold text-slate-700">Pressure (bar)</th>
+                        <th className="px-6 py-4 text-right font-semibold text-slate-700">Temp (°C)</th>
+                        <th className="px-6 py-4 text-center font-semibold text-slate-700">Risk</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <AnimatePresence mode="wait">
+                        {filteredTelemetry.length === 0 ? (
+                          <motion.tr
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                          >
+                            <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                              {telemetryLoading ? (
+                                <div className="flex flex-col items-center gap-2">
+                                  <RefreshCw className="h-6 w-6 animate-spin text-blue-400" />
+                                  <span>Loading telemetry data...</span>
+                                </div>
+                              ) : (
+                                "No telemetry data found"
+                              )}
+                            </td>
+                          </motion.tr>
+                        ) : (
+                          filteredTelemetry.map((record, index) => {
+                            const risk = getRiskLevel(record.FLOW_RATE, record.PRESSURE, record.TEMPERATURE)
+                            return (
+                              <motion.tr 
+                                key={record.TELEMETRY_ID}
+                                initial={{ opacity: 0, x: -10 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                transition={{ delay: index * 0.05 }}
+                                className="border-b border-slate-50 hover:bg-blue-50/30 transition-colors"
+                              >
+                                <td className="px-6 py-4 font-mono text-xs text-slate-600">{formatDate(record.TS)}</td>
+                                <td className="px-6 py-4">
+                                  <Badge variant="outline" className="bg-white/50 border-slate-200">{record.SEGMENT_ID}</Badge>
+                                </td>
+                                <td className="px-6 py-4">
+                                  <code className="text-xs bg-slate-100 px-2 py-1 rounded text-slate-600">{record.SENSOR_ID}</code>
+                                </td>
+                                <td className="px-6 py-4 text-right font-mono text-slate-700">{record.FLOW_RATE.toFixed(2)}</td>
+                                <td className="px-6 py-4 text-right font-mono text-slate-700">{record.PRESSURE.toFixed(2)}</td>
+                                <td className="px-6 py-4 text-right font-mono text-slate-700">{record.TEMPERATURE.toFixed(1)}</td>
+                                <td className="px-6 py-4 text-center">
+                                  <Badge
+                                    variant={risk.level === "High" ? "destructive" : "outline"}
+                                    className={`
+                                      ${risk.level === "Normal" ? "bg-green-500/10 text-green-700 border-green-200" : ""}
+                                      ${risk.level === "Medium" ? "bg-yellow-500/10 text-yellow-700 border-yellow-200" : ""}
+                                      ${risk.level === "High" ? "bg-red-500/10 text-red-700 border-red-200 hover:bg-red-500/20" : ""}
+                                    `}
+                                  >
+                                    {risk.level}
+                                  </Badge>
+                                </td>
+                              </motion.tr>
+                            )
+                          })
+                        )}
+                      </AnimatePresence>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        {/* SAP Analytics Cloud Dashboard */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4 }}
+        >
+          <Card className="mb-8 bg-white/70 backdrop-blur-xl border-white/40 shadow-xl rounded-3xl overflow-hidden">
+            <CardHeader className="border-b border-slate-100 bg-white/40">
+              <CardTitle className="text-slate-800">SAP Analytics Cloud - Live Dashboard</CardTitle>
+              <CardDescription className="text-slate-500">Real-time analytics powered by SAP HANA Cloud data</CardDescription>
+            </CardHeader>
+            <CardContent className="p-6">
+              {imageError ? (
+                <div className="flex aspect-video w-full items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/50">
+                  <div className="text-center">
+                    <Activity className="mx-auto h-12 w-12 text-slate-300" />
+                    <p className="mt-4 font-medium text-slate-600">Failed to load analytics image</p>
+                    <p className="mt-2 text-sm text-slate-400">
+                      Please ensure &quot;Story 1.0.jpg&quot; is in:{" "}
+                      <code className="bg-slate-100 px-2 py-1 rounded text-slate-500">public/Story 1.0.jpg</code>
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="w-full overflow-hidden rounded-2xl border border-slate-200 shadow-inner">
+                  <img
+                    src="/Story 1.0.jpg"
+                    alt="SAP Analytics Cloud Dashboard"
+                    className="w-full h-auto hover:scale-[1.01] transition-transform duration-700"
+                    onError={() => setImageError(true)}
+                  />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </motion.div>
 
         {/* Quick Actions */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick Actions</CardTitle>
-            <CardDescription>Common tasks and tools</CardDescription>
-          </CardHeader>
-          <CardContent className="flex gap-4">
-            <Link href="/technician">
-              <Button>View Work Orders</Button>
-            </Link>
-            <Link href="/simulator">
-              <Button variant="outline">Run Telemetry Simulation</Button>
-            </Link>
-          </CardContent>
-        </Card>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.5 }}
+        >
+          <Card className="bg-white/70 backdrop-blur-xl border-white/40 shadow-lg rounded-2xl">
+            <CardHeader>
+              <CardTitle className="text-slate-800">Quick Actions</CardTitle>
+              <CardDescription className="text-slate-500">Common tasks and tools</CardDescription>
+            </CardHeader>
+            <CardContent className="flex gap-4">
+              <Link href="/technician">
+                <Button className="bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white shadow-md hover:shadow-lg transition-all duration-300">
+                  View Work Orders
+                </Button>
+              </Link>
+              <Link href="/simulator">
+                <Button variant="outline" className="border-blue-200 hover:bg-blue-50 text-blue-700">
+                  Run Telemetry Simulation
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </motion.div>
       </main>
     </div>
   )
