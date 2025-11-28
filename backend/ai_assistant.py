@@ -685,6 +685,38 @@ Weather-Related Decisions:
         
         return response.text
 
+    def summarize_request(self, department: str, description: str) -> str:
+        """
+        Summarize and professionalize an external assistance request.
+        
+        Args:
+            department: The department being requested (e.g., Police, Fire)
+            description: The raw description from the technician
+            
+        Returns:
+            A professional, technical summary of the request
+        """
+        prompt = f"""
+        You are an expert utility coordinator. A technician needs assistance from the {department}.
+        
+        Raw Request: "{description}"
+        
+        Please rewrite this request to be:
+        1. Professional and technical
+        2. Clear and concise
+        3. Emphasizing safety and urgency if applicable
+        4. Formatted as a formal request statement
+        
+        Return ONLY the rewritten text, no conversational filler.
+        """
+        
+        response = self.client.models.generate_content(
+            model='gemini-2.0-flash-exp',
+            contents=prompt
+        )
+        
+        return response.text.strip()
+
 
 def create_assistant() -> AIAssistant:
     """Factory function to create AI assistant instance"""

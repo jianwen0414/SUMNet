@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Droplets, ArrowLeft, Upload, Play, CheckCircle, AlertCircle } from "lucide-react"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Droplets, ArrowLeft, Upload, Play, CheckCircle, AlertCircle, Users, Sparkles, Send } from "lucide-react"
 import Link from "next/link"
 import { api, type WorkOrder } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
@@ -27,6 +29,14 @@ export default function WorkOrderDetail() {
   const [uploading, setUploading] = useState(false)
   const [starting, setStarting] = useState(false)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+
+  // External Request State
+  const [showExternalRequest, setShowExternalRequest] = useState(false)
+  const [department, setDepartment] = useState("")
+  const [description, setDescription] = useState("")
+  const [summary, setSummary] = useState("")
+  const [summarizing, setSummarizing] = useState(false)
+  const [submittingRequest, setSubmittingRequest] = useState(false)
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -88,6 +98,71 @@ export default function WorkOrderDetail() {
       })
     } finally {
       setStarting(false)
+    }
+  }
+
+  const handleSummarize = async () => {
+    if (!department || !description) {
+      toast({
+        title: "Missing Information",
+        description: "Please select a department and provide a description.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSummarizing(true)
+    try {
+      const result = await api.summarizeRequest(department, description)
+      setSummary(result.summary)
+      toast({
+        title: "Summary Generated",
+        description: "AI has summarized your request into technical terms.",
+      })
+    } catch (error) {
+      console.error("Failed to summarize:", error)
+      toast({
+        title: "Error",
+        description: "Failed to generate summary.",
+        variant: "destructive",
+      })
+    } finally {
+      setSummarizing(false)
+    }
+  }
+
+  const handleSubmitRequest = async () => {
+    if (!department || !summary) {
+      toast({
+        title: "Missing Information",
+        description: "Please generate a summary before submitting.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSubmittingRequest(true)
+    try {
+      await api.createExternalRequest(workorderId, department, summary)
+      toast({
+        title: "Request Submitted",
+        description: `Assistance request sent to ${department}.`,
+      })
+      setShowExternalRequest(false)
+      setDepartment("")
+      setDescription("")
+      setSummary("")
+      // Refresh work order to show updated notes/status
+      await fetchWorkOrder()
+    } catch (error) {
+      console.error("Failed to submit request:", error)
+      toast({
+        title: "Error",
+        description: "Failed to submit assistance request.",
+        variant: "destructive",
+      })
+    } finally {
+      setSubmittingRequest(false)
     }
   }
 
@@ -293,6 +368,110 @@ export default function WorkOrderDetail() {
                     <Play className="mr-2 h-4 w-4" />
                     {starting ? "Starting..." : "Start Work Order"}
                   </Button>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* External Liaison / Assistance Request */}
+            {(workOrder.STATUS === "IN_PROGRESS" || workOrder.STATUS === "NEEDS_REVIEW") && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Users className="h-5 w-5 text-blue-600" />
+                    External Assistance
+                  </CardTitle>
+                  <CardDescription>Request support from other departments</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {workOrder.NOTES && workOrder.NOTES.includes("Awaiting response") ? (
+                    <div className="rounded-lg border border-blue-500/20 bg-blue-500/5 p-4">
+                      <div className="flex items-start gap-3">
+                        <div className="relative flex h-3 w-3 mt-1.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                          <span className="relative inline-flex rounded-full h-3 w-3 bg-blue-500"></span>
+                        </div>
+                        <div>
+                          <p className="font-medium text-blue-700">Request Active</p>
+                          <p className="text-sm text-blue-600/80 mt-1">{workOrder.NOTES}</p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    !showExternalRequest ? (
+                      <Button 
+                        variant="outline" 
+                        onClick={() => setShowExternalRequest(true)} 
+                        className="w-full border-blue-200 hover:bg-blue-50 text-blue-700"
+                      >
+                        <Users className="mr-2 h-4 w-4" />
+                        Request External Assistance
+                      </Button>
+                    ) : (
+                      <div className="space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <div className="space-y-2">
+                          <Label>Department</Label>
+                          <Select value={department} onValueChange={setDepartment}>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select Department" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Police Department">Police Department (Traffic/Crowd)</SelectItem>
+                              <SelectItem value="Fire Department">Fire Department (Safety/Hazmat)</SelectItem>
+                              <SelectItem value="Public Works">Public Works (Road Closure)</SelectItem>
+                              <SelectItem value="Electrical Utility">Electrical Utility (Power Lines)</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label>Situation Description</Label>
+                          <Textarea 
+                            placeholder="Describe why assistance is needed..." 
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                            className="min-h-[100px]"
+                          />
+                        </div>
+
+                        <Button 
+                          onClick={handleSummarize} 
+                          disabled={summarizing || !description || !department}
+                          variant="secondary"
+                          className="w-full bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200"
+                        >
+                          <Sparkles className="mr-2 h-4 w-4" />
+                          {summarizing ? "AI Summarizing..." : "AI Summarize Request"}
+                        </Button>
+
+                        {summary && (
+                          <div className="space-y-2">
+                            <Label className="text-purple-700">Technical Summary (Preview)</Label>
+                            <div className="rounded-md bg-purple-50/50 p-3 text-sm text-slate-700 border border-purple-100 italic">
+                              "{summary}"
+                            </div>
+                            
+                            <div className="flex gap-2 pt-2">
+                              <Button 
+                                variant="outline" 
+                                onClick={() => setShowExternalRequest(false)}
+                                className="flex-1"
+                              >
+                                Cancel
+                              </Button>
+                              <Button 
+                                onClick={handleSubmitRequest} 
+                                disabled={submittingRequest}
+                                className="flex-1 bg-blue-600 hover:bg-blue-700"
+                              >
+                                <Send className="mr-2 h-4 w-4" />
+                                {submittingRequest ? "Sending..." : "Submit Request"}
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  )}
                 </CardContent>
               </Card>
             )}

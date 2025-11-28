@@ -172,5 +172,33 @@ export const api = {
 
     return response.json()
   },
+
+  async summarizeRequest(department: string, description: string) {
+    const response = await fetch(`${API_BASE_URL}/ai/summarize_request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ department, description }),
+    })
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+
+  async createExternalRequest(workorderId: string, department: string, description: string) {
+    const response = await fetch(`${API_BASE_URL}/workorders/${workorderId}/external_request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ department, description }),
+    })
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
 } 
 

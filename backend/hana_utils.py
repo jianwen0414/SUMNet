@@ -75,7 +75,7 @@ class HANAConnection:
         finally:
             cursor.close()
     
-    def execute_insert(self, query: str, params: tuple) -> bool:
+    def execute_insert(self, query: str, params: tuple, silent: bool = False) -> bool:
         """Execute INSERT/UPDATE query"""
         if not self.connection:
             self.connect()
@@ -87,7 +87,8 @@ class HANAConnection:
             return True
         except Exception as e:
             self.connection.rollback()
-            print(f"Insert/Update failed: {e}")
+            if not silent:
+                print(f"Insert/Update failed: {e}")
             raise
         finally:
             cursor.close()
@@ -189,8 +190,14 @@ def update_workorder_status(workorder_id: str, status: str, notes: str = None):
     timestamp = datetime.utcnow()
     
     if status == 'IN_PROGRESS':
-        query = "UPDATE WORK_ORDERS SET STATUS = ?, START_TS = ? WHERE WORKORDER_ID = ?"
-        params = (status, timestamp, workorder_id)
+        if notes:
+            # Update notes, preserve existing START_TS
+            query = "UPDATE WORK_ORDERS SET STATUS = ?, NOTES = ? WHERE WORKORDER_ID = ?"
+            params = (status, notes, workorder_id)
+        else:
+            # Start the work order, set START_TS
+            query = "UPDATE WORK_ORDERS SET STATUS = ?, START_TS = ? WHERE WORKORDER_ID = ?"
+            params = (status, timestamp, workorder_id)
     elif status in ['COMPLETED', 'CLOSED']:
         query = "UPDATE WORK_ORDERS SET STATUS = ?, CLOSED_TS = ?, NOTES = ? WHERE WORKORDER_ID = ?"
         params = (status, timestamp, notes or '', workorder_id)
@@ -279,6 +286,61 @@ def link_image_to_workorder(workorder_id: str, image_id: str):
     
     conn = get_hana_connection()
     conn.execute_insert(query, (image_id, workorder_id))
+
+
+def create_external_requests_table():
+    """Create EXTERNAL_REQUESTS table if it doesn't exist"""
+    query = """
+    CREATE TABLE EXTERNAL_REQUESTS (
+        REQUEST_ID NVARCHAR(64) PRIMARY KEY,
+        WORKORDER_ID NVARCHAR(64) NOT NULL,
+        DEPARTMENT NVARCHAR(64) NOT NULL,
+        DESCRIPTION NVARCHAR(2048),
+        STATUS NVARCHAR(32) NOT NULL,
+        CREATED_TS TIMESTAMP NOT NULL
+    )
+    """
+    conn = get_hana_connection()
+    try:
+        # Try to create table, suppress error log if it fails (likely exists)
+        conn.execute_insert(query, (), silent=True)
+        print("✓ Created EXTERNAL_REQUESTS table")
+    except Exception as e:
+        # Ignore "duplicate table name" error (code 288)
+        if "288" not in str(e):
+            print(f"Warning: Could not create EXTERNAL_REQUESTS table: {e}")
+
+
+def insert_external_request(workorder_id: str, department: str, description: str) -> str:
+    """Insert external assistance request"""
+    # Ensure table exists
+    create_external_requests_table()
+    
+    request_id = f"REQ-{uuid.uuid4().hex[:12].upper()}"
+    timestamp = datetime.utcnow()
+    
+    query = """
+    INSERT INTO EXTERNAL_REQUESTS (REQUEST_ID, WORKORDER_ID, DEPARTMENT, DESCRIPTION, STATUS, CREATED_TS)
+    VALUES (?, ?, ?, ?, ?, ?)
+    """
+    
+    conn = get_hana_connection()
+    conn.execute_insert(query, (request_id, workorder_id, department, description, 'PENDING', timestamp))
+    
+    return request_id
+
+
+def get_external_requests(workorder_id: str) -> List[Dict]:
+    """Get external requests for a work order"""
+    # Ensure table exists
+    create_external_requests_table()
+    
+    query = """
+    SELECT * FROM EXTERNAL_REQUESTS WHERE WORKORDER_ID = ? ORDER BY CREATED_TS DESC
+    """
+    
+    conn = get_hana_connection()
+    return conn.execute_query(query, (workorder_id,))
 
 
 def get_summary_stats() -> Dict[str, Any]:

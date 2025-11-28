@@ -16,7 +16,8 @@ from typing import Dict, Any
 from hana_utils import (
     insert_telemetry, insert_prediction, create_alert, create_workorder,
     update_workorder_status, get_workorders, insert_image, 
-    link_image_to_workorder, get_summary_stats, get_technician_stats
+    link_image_to_workorder, get_summary_stats, get_technician_stats,
+    insert_external_request, get_external_requests
 )
 from bpa_client import get_bpa_client
 from odata_service import odata_bp
@@ -515,6 +516,73 @@ def chat():
         print(f"[ERROR] Chat failed: {e}")
         import traceback
         traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/ai/summarize_request', methods=['POST'])
+def summarize_request():
+    """Summarize external assistance request using AI"""
+    try:
+        data = request.get_json()
+        department = data.get('department')
+        description = data.get('description')
+        
+        if not department or not description:
+            return jsonify({'error': 'Department and description are required'}), 400
+            
+        assistant = create_assistant()
+        summary = assistant.summarize_request(department, description)
+        
+        return jsonify({
+            'success': True,
+            'summary': summary
+        }), 200
+    except Exception as e:
+        print(f"[ERROR] Summarization failed: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/workorders/<workorder_id>/external_request', methods=['POST'])
+def create_external_request(workorder_id):
+    """Create a new external assistance request"""
+    try:
+        data = request.get_json()
+        department = data.get('department')
+        description = data.get('description')
+        
+        if not department or not description:
+            return jsonify({'error': 'Department and description are required'}), 400
+            
+        request_id = insert_external_request(workorder_id, department, description)
+        
+        # Update work order notes to indicate waiting for authority
+        update_workorder_status(
+            workorder_id, 
+            'IN_PROGRESS', 
+            notes=f"Awaiting response from {department}. Request ID: {request_id}"
+        )
+        
+        return jsonify({
+            'success': True,
+            'request_id': request_id,
+            'status': 'PENDING'
+        }), 200
+    except Exception as e:
+        print(f"[ERROR] Failed to create external request: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/workorders/<workorder_id>/external_requests', methods=['GET'])
+def list_external_requests(workorder_id):
+    """Get external requests for a work order"""
+    try:
+        requests = get_external_requests(workorder_id)
+        return jsonify({
+            'success': True,
+            'requests': requests
+        }), 200
+    except Exception as e:
+        print(f"[ERROR] Failed to list external requests: {e}")
         return jsonify({'error': str(e)}), 500
 
 
