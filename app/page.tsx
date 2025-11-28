@@ -151,7 +151,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen">
       {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-white/20 bg-white/70 backdrop-blur-xl shadow-sm">
+      <header className="hidden lg:block sticky top-0 z-50 border-b border-white/20 bg-white/70 backdrop-blur-xl shadow-sm">
         <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -179,17 +179,17 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8">
+      <main className="container mx-auto px-4 lg:px-6 py-8">
         {/* Hero Section */}
         <motion.div 
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
-          className="mb-8 flex items-center justify-between"
+          className="mb-8 flex flex-col items-center text-center lg:flex-row lg:justify-between lg:text-left gap-4"
         >
           <div>
-            <h2 className="text-4xl font-bold text-slate-800 tracking-tight">System Dashboard</h2>
-            <p className="mt-2 text-slate-500 text-lg">
+            <h2 className="text-3xl lg:text-4xl font-bold text-slate-800 tracking-tight">System Dashboard</h2>
+            <p className="mt-2 text-slate-500 text-base lg:text-lg">
               Real-time monitoring and analytics for water distribution network
             </p>
           </div>
@@ -207,7 +207,7 @@ export default function DashboardPage() {
           variants={containerVariants}
           initial="hidden"
           animate="visible"
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8"
+          className="flex flex-col space-y-4 md:grid md:grid-cols-3 md:space-y-0 md:gap-6 mb-8"
         >
           {/* KPI Cards */}
           <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }} className="h-full">
@@ -353,7 +353,8 @@ export default function DashboardPage() {
 
               {/* Telemetry Table */}
               <div className="rounded-2xl border border-slate-100 overflow-hidden bg-white/40">
-                <div className="max-h-[500px] overflow-auto custom-scrollbar">
+                {/* Desktop Table */}
+                <div className="hidden lg:block max-h-[500px] overflow-auto custom-scrollbar">
                   <table className="w-full text-sm">
                     <thead className="sticky top-0 bg-blue-50/80 backdrop-blur-md z-10">
                       <tr className="border-b border-blue-100">
@@ -425,6 +426,72 @@ export default function DashboardPage() {
                       </AnimatePresence>
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile Card List */}
+                <div className="block lg:hidden max-h-[500px] overflow-auto custom-scrollbar p-4 space-y-4">
+                  <AnimatePresence mode="wait">
+                    {filteredTelemetry.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center py-12 text-slate-500">
+                        {telemetryLoading ? (
+                          <div className="flex flex-col items-center gap-2">
+                            <RefreshCw className="h-6 w-6 animate-spin text-blue-400" />
+                            <span>Loading telemetry data...</span>
+                          </div>
+                        ) : (
+                          "No telemetry data found"
+                        )}
+                      </div>
+                    ) : (
+                      filteredTelemetry.map((record, index) => {
+                        const risk = getRiskLevel(record.FLOW_RATE, record.PRESSURE, record.TEMPERATURE)
+                        return (
+                          <motion.div
+                            key={record.TELEMETRY_ID}
+                            initial={{ opacity: 0, y: 10 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: index * 0.05 }}
+                            className="bg-white/60 backdrop-blur-md border border-white/40 rounded-xl p-4 shadow-sm"
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center gap-2">
+                                <Badge variant="outline" className="bg-white/50 border-slate-200">{record.SEGMENT_ID}</Badge>
+                                <span className="text-xs text-slate-400">{formatDate(record.TS)}</span>
+                              </div>
+                              <Badge
+                                variant={risk.level === "High" ? "destructive" : "outline"}
+                                className={`
+                                  ${risk.level === "Normal" ? "bg-green-500/10 text-green-700 border-green-200" : ""}
+                                  ${risk.level === "Medium" ? "bg-yellow-500/10 text-yellow-700 border-yellow-200" : ""}
+                                  ${risk.level === "High" ? "bg-red-500/10 text-red-700 border-red-200 hover:bg-red-500/20" : ""}
+                                `}
+                              >
+                                {risk.level}
+                              </Badge>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-sm">
+                              <div className="flex flex-col">
+                                <span className="text-xs text-slate-500">Sensor</span>
+                                <code className="text-xs bg-slate-100 px-1 py-0.5 rounded text-slate-600 w-fit">{record.SENSOR_ID}</code>
+                              </div>
+                              <div className="flex flex-col items-end">
+                                <span className="text-xs text-slate-500">Pressure</span>
+                                <span className="font-mono font-medium text-slate-700">{record.PRESSURE.toFixed(2)} bar</span>
+                              </div>
+                              <div className="flex flex-col">
+                                <span className="text-xs text-slate-500">Flow Rate</span>
+                                <span className="font-mono font-medium text-slate-700">{record.FLOW_RATE.toFixed(2)} L/s</span>
+                              </div>
+                              <div className="flex flex-col items-end">
+                                <span className="text-xs text-slate-500">Temp</span>
+                                <span className="font-mono font-medium text-slate-700">{record.TEMPERATURE.toFixed(1)} °C</span>
+                              </div>
+                            </div>
+                          </motion.div>
+                        )
+                      })
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
             </CardContent>

@@ -165,7 +165,7 @@ export default function AIAssistantSidebar({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className="fixed top-4 right-4 bottom-4 w-full sm:w-[400px] bg-white/80 backdrop-blur-xl shadow-2xl z-50 flex flex-col rounded-2xl border border-white/40 overflow-hidden"
+            className="fixed inset-0 pb-20 sm:pb-0 sm:top-4 sm:right-4 sm:bottom-4 sm:left-auto sm:w-[450px] lg:w-[500px] bg-white/80 backdrop-blur-xl shadow-2xl z-[60] flex flex-col rounded-none sm:rounded-2xl border-l sm:border border-white/40 overflow-hidden"
           >
             {/* Header */}
             <div className="bg-gradient-to-r from-blue-600/90 to-purple-600/90 backdrop-blur-md p-4 text-white flex items-center justify-between">

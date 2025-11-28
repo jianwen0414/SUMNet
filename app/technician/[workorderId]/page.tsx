@@ -265,7 +265,7 @@ export default function WorkOrderDetail() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="border-b border-border bg-card">
+      <header className="hidden lg:block border-b border-border bg-card">
         <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -288,14 +288,24 @@ export default function WorkOrderDetail() {
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8">
+      <main className="container mx-auto px-4 lg:px-6 py-4 lg:py-8">
+        {/* Mobile Back Button */}
+        <div className="lg:hidden mb-4">
+            <Link href="/technician">
+              <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Back to Work Orders
+              </Button>
+            </Link>
+        </div>
+
         {/* Work Order Header */}
-        <div className="mb-8">
-          <div className="flex items-center gap-4">
-            <h2 className="text-3xl font-bold text-foreground">{workOrder.WORKORDER_ID}</h2>
-            <Badge className={getStatusColor(workOrder.STATUS)}>{workOrder.STATUS.replace("_", " ")}</Badge>
+        <div className="mb-6 lg:mb-8">
+          <div className="flex flex-col lg:flex-row lg:items-center gap-2 lg:gap-4">
+            <h2 className="text-2xl lg:text-3xl font-bold text-foreground">{workOrder.WORKORDER_ID}</h2>
+            <Badge className={`w-fit ${getStatusColor(workOrder.STATUS)}`}>{workOrder.STATUS.replace("_", " ")}</Badge>
           </div>
-          <p className="mt-2 text-muted-foreground">Segment: {workOrder.SEGMENT_ID}</p>
+          <p className="mt-1 lg:mt-2 text-sm lg:text-base text-muted-foreground">Segment: {workOrder.SEGMENT_ID}</p>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">

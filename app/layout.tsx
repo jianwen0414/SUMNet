@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import "./globals.css"
 import { FluidBackground } from "@/app/components/effects/FluidBackground"
+import { MobileNav } from "@/app/components/layout/MobileNav"
 
 const _geist = Geist({ subsets: ["latin"] })
 const _geistMono = Geist_Mono({ subsets: ["latin"] })
@@ -40,9 +41,10 @@ export default function RootLayout({
     <html lang="en">
       <body className={`font-sans antialiased`}>
         <FluidBackground />
-        <div className="relative z-10">
+        <div className="relative z-10 pb-20 lg:pb-0">
           {children}
         </div>
+        <MobileNav />
         <Analytics />
       </body>
     </html>

@@ -121,7 +121,7 @@ export default function TechnicianPortal() {
   return (
     <div className="min-h-screen">
       {/* Header */}
-      <header className="sticky top-0 z-50 border-b border-white/20 bg-white/70 backdrop-blur-xl shadow-sm">
+      <header className="hidden lg:block sticky top-0 z-50 border-b border-white/20 bg-white/70 backdrop-blur-xl shadow-sm">
         <div className="container mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -162,7 +162,7 @@ export default function TechnicianPortal() {
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8">
+      <main className="container mx-auto px-4 lg:px-6 py-4 lg:py-8">
         {/* BI Dashboard */}
         {!statsLoading && stats && (
           <TechnicianDashboard stats={stats} technicianEmail={technicianEmail} />
@@ -172,38 +172,38 @@ export default function TechnicianPortal() {
         <motion.div 
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-8"
+          className="mb-6 lg:mb-8 mt-4 lg:mt-0"
         >
-          <h2 className="text-3xl font-bold text-slate-800">My Work Orders</h2>
-          <p className="mt-2 text-slate-500">Manage your assigned maintenance tasks</p>
+          <h2 className="text-2xl lg:text-3xl font-bold text-slate-800">My Work Orders</h2>
+          <p className="mt-1 lg:mt-2 text-sm lg:text-base text-slate-500">Manage your assigned maintenance tasks</p>
         </motion.div>
 
         {/* Filters and Sort Controls */}
-        <div className="mb-6 flex flex-wrap gap-3 items-center p-4 rounded-2xl bg-white/40 backdrop-blur-md border border-white/40 shadow-sm">
+        <div className="mb-6 flex flex-col lg:flex-row gap-4 lg:items-center p-4 rounded-2xl bg-white/40 backdrop-blur-md border border-white/40 shadow-sm">
           {/* Status Filters */}
-          <div className="flex gap-2 flex-wrap">
-            <Button variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")} className={filter === "all" ? "bg-blue-600 hover:bg-blue-700" : "bg-white/50"}>
+          <div className="flex gap-2 overflow-x-auto pb-2 lg:pb-0 w-full lg:w-auto no-scrollbar">
+            <Button variant={filter === "all" ? "default" : "outline"} onClick={() => setFilter("all")} className={`whitespace-nowrap ${filter === "all" ? "bg-blue-600 hover:bg-blue-700" : "bg-white/50"}`}>
               All Orders
             </Button>
-            <Button variant={filter === "pending" ? "default" : "outline"} onClick={() => setFilter("pending")} className={filter === "pending" ? "bg-yellow-500 hover:bg-yellow-600" : "bg-white/50"}>
+            <Button variant={filter === "pending" ? "default" : "outline"} onClick={() => setFilter("pending")} className={`whitespace-nowrap ${filter === "pending" ? "bg-yellow-500 hover:bg-yellow-600" : "bg-white/50"}`}>
               Pending
             </Button>
-            <Button variant={filter === "in_progress" ? "default" : "outline"} onClick={() => setFilter("in_progress")} className={filter === "in_progress" ? "bg-blue-500 hover:bg-blue-600" : "bg-white/50"}>
+            <Button variant={filter === "in_progress" ? "default" : "outline"} onClick={() => setFilter("in_progress")} className={`whitespace-nowrap ${filter === "in_progress" ? "bg-blue-500 hover:bg-blue-600" : "bg-white/50"}`}>
               In Progress
             </Button>
-            <Button variant={filter === "completed" ? "default" : "outline"} onClick={() => setFilter("completed")} className={filter === "completed" ? "bg-green-500 hover:bg-green-600" : "bg-white/50"}>
+            <Button variant={filter === "completed" ? "default" : "outline"} onClick={() => setFilter("completed")} className={`whitespace-nowrap ${filter === "completed" ? "bg-green-500 hover:bg-green-600" : "bg-white/50"}`}>
               Completed
             </Button>
-            <Button variant={filter === "needs_review" ? "default" : "outline"} onClick={() => setFilter("needs_review")} className={filter === "needs_review" ? "bg-orange-500 hover:bg-orange-600" : "bg-white/50"}>
+            <Button variant={filter === "needs_review" ? "default" : "outline"} onClick={() => setFilter("needs_review")} className={`whitespace-nowrap ${filter === "needs_review" ? "bg-orange-500 hover:bg-orange-600" : "bg-white/50"}`}>
               Needs Review
             </Button>
           </div>
 
           {/* Sort Control */}
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-sm text-slate-500">Sort by:</span>
+          <div className="ml-auto w-full lg:w-auto flex items-center gap-2">
+            <span className="text-sm text-slate-500 whitespace-nowrap">Sort by:</span>
             <Select value={sortBy} onValueChange={(value) => setSortBy(value as 'leak_probability' | 'created_ts')}>
-              <SelectTrigger className="w-[180px] bg-white/80 border-slate-200">
+              <SelectTrigger className="w-full lg:w-[180px] bg-white/80 border-slate-200">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -249,7 +249,7 @@ export default function TechnicianPortal() {
         ) : (
           <motion.div 
             layout
-            className="grid gap-6 md:grid-cols-2 lg:grid-cols-3"
+            className="grid gap-4 lg:gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
           >
             <AnimatePresence>
               {workOrders.map((wo) => (
@@ -332,6 +332,14 @@ export default function TechnicianPortal() {
         onClose={() => setAiSidebarOpen(false)}
         userEmail={technicianEmail}
       />
+
+      {/* Mobile AI Assistant FAB */}
+      <Button
+        onClick={() => setAiSidebarOpen(true)}
+        className="fixed bottom-24 right-4 h-14 w-14 rounded-full shadow-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white lg:hidden z-40 flex items-center justify-center"
+      >
+        <Sparkles className="h-6 w-6" />
+      </Button>
     </div>
   )
 }
