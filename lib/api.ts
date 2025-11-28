@@ -24,6 +24,7 @@ export interface WorkOrder {
   ASSIGNED_TO: string
   NOTES?: string
   IMAGE_ID?: string
+  LEAK_PROBABILITY: number  // Probability 0.0-1.0 from ML model
 }
 
 export interface SummaryStats {
@@ -42,6 +43,17 @@ export interface TelemetryRecord {
   TEMPERATURE: number
 }
 
+export interface TechnicianStats {
+  total: number
+  pending: number
+  in_progress: number
+  completed: number
+  needs_review: number
+  closed: number
+  high_priority: number
+  avg_completion_time_hours: number
+}
+
 export const api = {
   async ingestTelemetry(data: TelemetryData) {
     const response = await fetch(`${API_BASE_URL}/ingest-telemetry`, {
@@ -57,10 +69,11 @@ export const api = {
     return response.json()
   },
 
-  async getWorkOrders(assignedTo?: string, status?: string): Promise<{ workorders: WorkOrder[] }> {
+  async getWorkOrders(assignedTo?: string, status?: string, sortBy?: 'leak_probability' | 'created_ts'): Promise<{ workorders: WorkOrder[]; sort_by: string }> {
     const params = new URLSearchParams()
     if (assignedTo) params.append("assigned_to", assignedTo)
     if (status) params.append("status", status)
+    if (sortBy) params.append("sort_by", sortBy)
 
     const response = await fetch(`${API_BASE_URL}/workorders?${params.toString()}`)
 
@@ -134,7 +147,6 @@ export const api = {
 
     return response.json()
   },
-
   async getSensors(segmentId?: string): Promise<{ sensors: string[] }> {
     const params = new URLSearchParams()
     if (segmentId) params.append("segment_id", segmentId)
@@ -147,4 +159,18 @@ export const api = {
 
     return response.json()
   },
-}
+
+  async getTechnicianStats(assignedTo: string): Promise<{ stats: TechnicianStats; technician: string }> {
+    const params = new URLSearchParams()
+    params.append("assigned_to", assignedTo)
+
+    const response = await fetch(`${API_BASE_URL}/technician/stats?${params.toString()}`)
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+} 
+

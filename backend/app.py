@@ -16,11 +16,12 @@ from typing import Dict, Any
 from hana_utils import (
     insert_telemetry, insert_prediction, create_alert, create_workorder,
     update_workorder_status, get_workorders, insert_image, 
-    link_image_to_workorder, get_summary_stats
+    link_image_to_workorder, get_summary_stats, get_technician_stats
 )
 from bpa_client import get_bpa_client
 from odata_service import odata_bp
 from image_qa import verify_pipe_image
+from ai_assistant import create_assistant
 
 app = Flask(__name__)
 CORS(app)  # Enable CORS for frontend access
@@ -103,38 +104,38 @@ def ingest_telemetry():
             if ml_response.status_code != 200:
                 print(f"[ML MODEL] Error: {ml_response.status_code} - {ml_response.text[:200]}")
                 # Use fallback
-                leak_detected_value = 1 if data['pressure'] < 2.0 else 0
-                leak_detected = bool(leak_detected_value)
+                leak_detected = data['pressure'] < 2.0
+                leak_probability = 0.85 if leak_detected else 0.15
                 risk_category = 'High' if leak_detected else 'Low'
-                print(f"[PREDICTION] Using fallback: Binary={leak_detected_value}")
+                print(f"[PREDICTION] Using fallback: Probability={leak_probability:.4f}")
             else:
                 prediction = ml_response.json()
-                # Your model returns 'leak_detected' as 0 or 1
-                leak_detected_value = prediction.get('leak_detected', 0)  # Expecting 0 or 1
-                leak_detected = bool(leak_detected_value)  # Convert to boolean for logic
+                # Extract actual leak probability (0.0 to 1.0) from model
+                leak_probability = prediction.get('leak_probability', 0.0)
+                leak_detected = prediction.get('leak_detected', False)
                 risk_category = 'High' if leak_detected else 'Low'
                 
-                print(f"[PREDICTION] Binary output: {leak_detected_value}, Leak: {leak_detected}, Risk: {risk_category}")
+                print(f"[PREDICTION] ML output: Probability={leak_probability:.4f}, Leak={leak_detected}, Risk={risk_category}")
 
         except requests.exceptions.Timeout as e:
             print(f"[ML MODEL] Timeout: {e}")
             # Use fallback
-            leak_detected_value = 1 if data['pressure'] < 2.0 else 0
-            leak_detected = bool(leak_detected_value)
+            leak_detected = data['pressure'] < 2.0
+            leak_probability = 0.85 if leak_detected else 0.15
             risk_category = 'High' if leak_detected else 'Low'
-            print(f"[PREDICTION] Using fallback (timeout): Binary={leak_detected_value}, Risk={risk_category}")
+            print(f"[PREDICTION] Using fallback (timeout): Probability={leak_probability:.4f}, Risk={risk_category}")
         except Exception as e:
             print(f"[ML MODEL] Exception: {e}")
             # Fallback: use simple threshold-based classification
-            leak_detected_value = 1 if data['pressure'] < 2.0 else 0
-            leak_detected = bool(leak_detected_value)
+            leak_detected = data['pressure'] < 2.0
+            leak_probability = 0.85 if leak_detected else 0.15
             risk_category = 'High' if leak_detected else 'Low'
-            print(f"[PREDICTION] Using fallback: Binary={leak_detected_value}, Leak={leak_detected}, Risk={risk_category}")
+            print(f"[PREDICTION] Using fallback: Probability={leak_probability:.4f}, Leak={leak_detected}, Risk={risk_category}")
         
-        # 3. Insert prediction into HANA (store binary 0/1 value)
+        # 3. Insert prediction into HANA (store actual probability value)
         pred_id = insert_prediction(
             segment_id=data['segment_id'],
-            leak_detected=leak_detected_value,  # Store 0 or 1
+            leak_probability=leak_probability,  # Store actual probability 0.0-1.0
             risk_category=risk_category,
             model_version='v1.0'
         )
@@ -189,7 +190,7 @@ def ingest_telemetry():
             'telemetry_id': telemetry_id,
             'prediction_id': pred_id,
             'leak_detected': leak_detected,
-            'leak_detected_value': leak_detected_value,
+            'leak_probability': leak_probability,
             'risk_category': risk_category,
             'alert_id': alert_id,
             'workorder_id': workorder_id,
@@ -205,17 +206,26 @@ def ingest_telemetry():
 
 @app.route('/workorders', methods=['GET'])
 def list_workorders():
-    """Get list of work orders with optional filtering"""
+    """
+    Get list of work orders with optional filtering and sorting
+    
+    Query params:
+        assigned_to: Filter by technician email
+        status: Filter by work order status
+        sort_by: Sort order - 'leak_probability' (default) or 'created_ts'
+    """
     try:
         assigned_to = request.args.get('assigned_to')
         status = request.args.get('status')
+        sort_by = request.args.get('sort_by', 'leak_probability')  # Default to leak_probability
         
-        workorders = get_workorders(assigned_to=assigned_to, status=status)
+        workorders = get_workorders(assigned_to=assigned_to, status=status, sort_by=sort_by)
         
         return jsonify({
             'success': True,
             'count': len(workorders),
-            'workorders': workorders
+            'workorders': workorders,
+            'sort_by': sort_by
         }), 200
         
     except Exception as e:
@@ -346,6 +356,33 @@ def get_summary():
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/technician/stats', methods=['GET'])
+def get_technician_statistics():
+    """
+    Get detailed statistics for a specific technician
+    
+    Query params:
+        assigned_to: Technician email (required)
+    """
+    try:
+        assigned_to = request.args.get('assigned_to')
+        
+        if not assigned_to:
+            return jsonify({'error': 'assigned_to parameter is required'}), 400
+        
+        stats = get_technician_stats(assigned_to)
+        
+        return jsonify({
+            'success': True,
+            'stats': stats,
+            'technician': assigned_to
+        }), 200
+        
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch technician stats: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/telemetry', methods=['GET'])
 def get_telemetry():
     """Get telemetry data with optional filters"""
@@ -432,6 +469,54 @@ def get_sensors():
     except Exception as e:
         print(f"[ERROR] Failed to fetch sensors: {e}")
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/chat', methods=['POST'])
+def chat():
+    """
+    AI Assistant chat endpoint
+    
+    Request body:
+    {
+        "message": "What are my high priority work orders?",
+        "context": {
+            "technician_email": "jianwen0414@gmail.com",
+            "current_workorder": "W-ABC123"
+        }
+    }
+    """
+    try:
+        data = request.get_json()
+        
+        if not data or 'message' not in data:
+            return jsonify({'error': 'Message is required'}), 400
+        
+        message = data['message']
+        user_context = data.get('context', {})
+        
+        # Create AI assistant instance
+        assistant = create_assistant()
+        
+        # Get response using new chat method
+        response_text = assistant.chat(message, user_context)
+        
+        return jsonify({
+            'success': True,
+            'response': response_text,
+            'timestamp': datetime.now().isoformat()
+        }), 200
+        
+    except ValueError as e:
+        return jsonify({
+            'error': str(e),
+            'message': 'Please configure GOOGLE_API_KEY in .env file'
+        }), 500
+    except Exception as e:
+        print(f"[ERROR] Chat failed: {e}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
 
 if __name__ == '__main__':
     port = int(os.getenv('PORT', 5000))

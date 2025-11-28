@@ -86,25 +86,58 @@ class BatchStats:
 
 def generate_telemetry_data(segment_id: str, leak_scenario: bool = False) -> Dict:
     """
-    Generate realistic telemetry data
+    Generate realistic telemetry data with varied confidence levels
     
     Args:
         segment_id: Water distribution segment identifier
-        leak_scenario: If True, generates data indicating a leak (pressure < 2.0)
+        leak_scenario: If True, generates data indicating a leak
     
     Returns:
         dict: Telemetry data payload
     """
     if leak_scenario:
-        # Leak indicators: low pressure, high flow rate, high temperature
-        flow_rate = random.uniform(200, 350)  # Higher flow (L/s)
-        pressure = random.uniform(1.0, 1.95)  # Lower pressure (bar) - ensures leak detection
-        temperature = random.uniform(25, 35)  # Higher temperature (°C)
+        # Generate leak scenarios based on actual model behavior
+        # Focus on ranges that produce 50-90% probabilities
+        scenario_type = random.choices(
+            ['severe', 'moderate', 'borderline', 'subtle'],
+            weights=[5, 20, 40, 35],  # Heavy weight on borderline/subtle for variety
+            k=1
+        )[0]
+        
+        if scenario_type == 'severe':
+            # Clear leak - model very confident (95-100%)
+            flow_rate = random.uniform(300, 350)  # Very high flow
+            pressure = random.uniform(1.0, 1.3)   # Very low pressure
+            temperature = random.uniform(32, 35)  # Very high temperature
+        elif scenario_type == 'moderate':
+            # Moderate leak - model confidence 80-95%
+            flow_rate = random.uniform(210, 240)  # High flow
+            pressure = random.uniform(1.4, 1.65)  # Moderately low pressure
+            temperature = random.uniform(25, 29)  # Elevated temperature
+        elif scenario_type == 'borderline':
+            # Borderline leak - model confidence 60-80% (sweet spot)
+            flow_rate = random.uniform(175, 210)  # Moderately high flow
+            pressure = random.uniform(1.7, 1.88)  # Close to threshold
+            temperature = random.uniform(22, 25)  # Slightly elevated
+        else:  # subtle
+            # Subtle leak - model less confident 50-70% (based on 70% example)
+            flow_rate = random.uniform(155, 185)  # Slightly elevated flow
+            pressure = random.uniform(1.82, 1.96) # Very close to 2.0 threshold
+            temperature = random.uniform(20, 23)  # Slightly elevated
     else:
-        # Normal operation
-        flow_rate = random.uniform(100, 180)  # Normal flow (L/s)
-        pressure = random.uniform(2.0, 3.5)   # Normal pressure (bar)
-        temperature = random.uniform(15, 22)  # Normal temperature (°C)
+        # Normal operation with some variation
+        scenario_type = random.choice(['optimal', 'acceptable'])
+        
+        if scenario_type == 'optimal':
+            # Perfect conditions - model very confident normal (<10% leak probability)
+            flow_rate = random.uniform(120, 150)  # Normal flow
+            pressure = random.uniform(2.5, 3.5)   # Good pressure
+            temperature = random.uniform(15, 19)  # Normal temperature
+        else:  # acceptable
+            # Acceptable but not perfect - model confidence 10-30% leak probability
+            flow_rate = random.uniform(150, 180)  # Higher normal flow
+            pressure = random.uniform(2.0, 2.4)   # Lower normal pressure
+            temperature = random.uniform(19, 22)  # Slightly higher temperature
     
     return {
         'sensor_id': f'SENSOR-{segment_id}',
@@ -141,9 +174,10 @@ def send_telemetry(data: Dict, record_num: int, total_records: int, stats: Batch
             
             # Update statistics
             stats.total_sent += 1
-            leak_value = result.get('leak_detected_value', 0)
+            leak_detected = result.get('leak_detected', False)
+            leak_probability = result.get('leak_probability', 0.0)
             
-            if leak_value == 1:
+            if leak_detected:
                 stats.leaks_detected += 1
             else:
                 stats.normal_readings += 1
@@ -161,11 +195,12 @@ def send_telemetry(data: Dict, record_num: int, total_records: int, stats: Batch
             # Display progress
             timestamp = datetime.now().strftime('%H:%M:%S')
             progress = f"[{record_num}/{total_records}]"
-            leak_status = "🔴 LEAK" if leak_value == 1 else "🟢 OK"
+            leak_status = "🔴 LEAK" if leak_detected else "🟢 OK"
+            probability_pct = f"{leak_probability * 100:.1f}%"
             
-            print(f"{progress} {timestamp} | {data['segment_id']} | {leak_status}")
+            print(f"{progress} {timestamp} | {data['segment_id']} | {leak_status} ({probability_pct})")
             print(f"         Flow: {data['flow_rate']} L/s | Pressure: {data['pressure']} bar | Temp: {data['temperature']} °C")
-            print(f"         Risk: {result.get('risk_category')}", end="")
+            print(f"         Risk: {result.get('risk_category')} | Probability: {probability_pct}", end="")
             
             if result.get('workorder_id'):
                 print(f" | WorkOrder: {result.get('workorder_id')}", end="")

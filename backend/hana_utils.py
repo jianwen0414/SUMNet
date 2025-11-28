@@ -124,15 +124,15 @@ def insert_telemetry(sensor_id: str, segment_id: str, flow_rate: float,
     return telemetry_id
 
 
-def insert_prediction(segment_id: str, leak_detected: int, 
+def insert_prediction(segment_id: str, leak_probability: float, 
                       risk_category: str, model_version: str = "v1.0") -> str:
     """
     Insert prediction record into HANA
     
     Args:
         segment_id: Pipeline segment identifier
-        leak_detected: Binary classification (1 = leak, 0 = no leak)
-        risk_category: Risk level (High/Low based on leak_detected)
+        leak_probability: Probability value from ML model (0.0 to 1.0)
+        risk_category: Risk level (High/Low based on threshold)
         model_version: Model version string
     """
     pred_id = f"PRED-{uuid.uuid4().hex[:12].upper()}"
@@ -144,8 +144,8 @@ def insert_prediction(segment_id: str, leak_detected: int,
     """
     
     conn = get_hana_connection()
-    # Store binary value (0 or 1) in LEAK_PROBABILITY column
-    conn.execute_insert(query, (pred_id, segment_id, timestamp, leak_detected, 
+    # Store actual probability value (0.0 to 1.0) from ML model
+    conn.execute_insert(query, (pred_id, segment_id, timestamp, leak_probability, 
                                  risk_category, model_version))
     
     return pred_id
@@ -202,20 +202,53 @@ def update_workorder_status(workorder_id: str, status: str, notes: str = None):
     conn.execute_insert(query, params)
 
 
-def get_workorders(assigned_to: Optional[str] = None, status: Optional[str] = None) -> List[Dict]:
-    """Retrieve work orders with optional filters"""
-    query = "SELECT * FROM WORK_ORDERS WHERE 1=1"
+def get_workorders(assigned_to: Optional[str] = None, status: Optional[str] = None, 
+                   sort_by: str = 'leak_probability') -> List[Dict]:
+    """
+    Retrieve work orders with optional filters and sorting
+    
+    Args:
+        assigned_to: Filter by technician email
+        status: Filter by work order status
+        sort_by: Sort order - 'leak_probability' (default) or 'created_ts'
+    
+    Returns:
+        List of work orders with leak_probability included
+    """
+    # Join work orders with predictions to get leak_probability
+    query = """
+    SELECT 
+        wo.WORKORDER_ID,
+        wo.SEGMENT_ID,
+        wo.ALERT_ID,
+        wo.CREATED_TS,
+        wo.START_TS,
+        wo.CLOSED_TS,
+        wo.STATUS,
+        wo.ASSIGNED_TO,
+        wo.NOTES,
+        wo.IMAGE_ID,
+        COALESCE(p.LEAK_PROBABILITY, 0) AS LEAK_PROBABILITY
+    FROM WORK_ORDERS wo
+    LEFT JOIN ALERTS a ON wo.ALERT_ID = a.ALERT_ID
+    LEFT JOIN PREDICTIONS p ON a.PRED_ID = p.PRED_ID
+    WHERE 1=1
+    """
     params = []
     
     if assigned_to:
-        query += " AND ASSIGNED_TO = ?"
+        query += " AND wo.ASSIGNED_TO = ?"
         params.append(assigned_to)
     
     if status:
-        query += " AND STATUS = ?"
+        query += " AND wo.STATUS = ?"
         params.append(status)
     
-    query += " ORDER BY CREATED_TS DESC"
+    # Add sorting - default to leak_probability DESC, then created_ts DESC
+    if sort_by == 'created_ts':
+        query += " ORDER BY wo.CREATED_TS DESC"
+    else:  # sort_by == 'leak_probability' (default)
+        query += " ORDER BY LEAK_PROBABILITY DESC, wo.CREATED_TS DESC"
     
     conn = get_hana_connection()
     return conn.execute_query(query, tuple(params) if params else None)
@@ -272,3 +305,85 @@ def get_summary_stats() -> Dict[str, Any]:
         'completed_workorders': completed_wo[0]['COUNT'] if completed_wo else 0,
         'high_risk_segments': high_risk[0]['COUNT'] if high_risk else 0
     }
+
+
+def get_technician_stats(assigned_to: str) -> Dict[str, Any]:
+    """
+    Get detailed statistics for a specific technician
+    
+    Args:
+        assigned_to: Technician email
+    
+    Returns:
+        Dictionary with status breakdown and other metrics
+    """
+    conn = get_hana_connection()
+    
+    # Count by status
+    status_counts = conn.execute_query(
+        """
+        SELECT STATUS, COUNT(*) as COUNT 
+        FROM WORK_ORDERS 
+        WHERE ASSIGNED_TO = ? 
+        GROUP BY STATUS
+        """,
+        (assigned_to,)
+    )
+    
+    # Initialize all statuses to 0
+    stats = {
+        'total': 0,
+        'pending': 0,
+        'in_progress': 0,
+        'completed': 0,
+        'needs_review': 0,
+        'closed': 0
+    }
+    
+    # Populate from query results
+    for row in status_counts:
+        status = row['STATUS'].lower().replace('-', '_')
+        count = row['COUNT']
+        stats['total'] += count
+        
+        if status == 'pending':
+            stats['pending'] = count
+        elif status == 'in_progress':
+            stats['in_progress'] = count
+        elif status == 'completed':
+            stats['completed'] = count
+        elif status == 'needs_review':
+            stats['needs_review'] = count
+        elif status == 'closed':
+            stats['closed'] = count
+    
+    # Get average completion time for completed work orders
+    avg_time = conn.execute_query(
+        """
+        SELECT AVG(SECONDS_BETWEEN(CREATED_TS, CLOSED_TS)) as AVG_SECONDS
+        FROM WORK_ORDERS
+        WHERE ASSIGNED_TO = ? AND CLOSED_TS IS NOT NULL
+        """,
+        (assigned_to,)
+    )
+    
+    avg_seconds = avg_time[0]['AVG_SECONDS'] if avg_time and avg_time[0]['AVG_SECONDS'] else 0
+    stats['avg_completion_time_hours'] = round(avg_seconds / 3600, 2) if avg_seconds else 0
+    
+    # Get high priority work orders (leak_probability >= 0.5)
+    high_priority = conn.execute_query(
+        """
+        SELECT COUNT(*) as COUNT
+        FROM WORK_ORDERS wo
+        LEFT JOIN ALERTS a ON wo.ALERT_ID = a.ALERT_ID
+        LEFT JOIN PREDICTIONS p ON a.PRED_ID = p.PRED_ID
+        WHERE wo.ASSIGNED_TO = ? 
+          AND wo.STATUS IN ('PENDING', 'IN_PROGRESS')
+          AND p.LEAK_PROBABILITY >= 0.5
+        """,
+        (assigned_to,)
+    )
+    
+    stats['high_priority'] = high_priority[0]['COUNT'] if high_priority else 0
+    
+    return stats

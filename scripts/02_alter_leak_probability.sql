@@ -1,0 +1,25 @@
+-- Migration: Change LEAK_PROBABILITY from INTEGER to DOUBLE
+-- This allows storing actual ML model probabilities (0.0 to 1.0) instead of binary values
+-- Run these commands ONE AT A TIME in HANA Cloud SQL Console
+
+-- Step 1: Add new column with DOUBLE type
+ALTER TABLE PREDICTIONS ADD (LEAK_PROBABILITY_NEW DOUBLE);
+
+-- Step 2: Copy existing data (convert INTEGER 0/1 to DOUBLE 0.0/1.0)
+UPDATE PREDICTIONS SET LEAK_PROBABILITY_NEW = LEAK_PROBABILITY;
+
+-- Step 3: Drop old column
+ALTER TABLE PREDICTIONS DROP (LEAK_PROBABILITY);
+
+-- Step 4: Rename new column to original name
+RENAME COLUMN PREDICTIONS.LEAK_PROBABILITY_NEW TO LEAK_PROBABILITY;
+
+-- Step 5: Make the column NOT NULL (same as original)
+ALTER TABLE PREDICTIONS ALTER (LEAK_PROBABILITY DOUBLE NOT NULL);
+
+-- Step 6: Verify the change
+SELECT COLUMN_NAME, DATA_TYPE_NAME, IS_NULLABLE
+FROM TABLE_COLUMNS 
+WHERE SCHEMA_NAME = CURRENT_SCHEMA 
+  AND TABLE_NAME = 'PREDICTIONS' 
+  AND COLUMN_NAME = 'LEAK_PROBABILITY';
