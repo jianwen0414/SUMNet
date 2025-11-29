@@ -175,7 +175,7 @@ export default function AIAssistantSidebar({
                 </div>
                 <div>
                   <h2 className="font-semibold text-lg">AI Assistant</h2>
-                  <p className="text-xs text-blue-100">Powered by Gemini 2.0</p>
+                  <p className="text-xs text-blue-100">Powered by Gemini 2.5</p>
                 </div>
               </div>
               <Button 
