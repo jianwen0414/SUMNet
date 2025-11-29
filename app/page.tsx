@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Droplets, AlertTriangle, CheckCircle, Activity, Filter, RefreshCw, Zap } from "lucide-react"
+import { Droplets, AlertTriangle, CheckCircle, Activity, Filter, RefreshCw, Zap, X } from "lucide-react"
 import Link from "next/link"
 import { api, type SummaryStats, type TelemetryRecord } from "@/lib/api"
 import {
@@ -55,6 +55,11 @@ export default function DashboardPage() {
   const [telemetryLoading, setTelemetryLoading] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(true)
 
+  // Alert Popup State
+  const [showRiskAlert, setShowRiskAlert] = useState(false)
+  const [latestAlert, setLatestAlert] = useState<any>(null)
+  const [lastAlertId, setLastAlertId] = useState<string | null>(null)
+
   useEffect(() => {
     fetchStats()
     fetchSegments()
@@ -85,10 +90,42 @@ export default function DashboardPage() {
     try {
       const response = await api.getSummary()
       setStats(response.stats)
+
+      // Check for new high risk alert
+      const alert = response.stats.latest_alert
+      if (alert) {
+        // Check if this specific alert ID has been dismissed previously
+        const dismissedId = localStorage.getItem('dismissed_alert_id')
+        const isDismissed = dismissedId === alert.ALERT_ID
+        
+        // Check if alert is recent (within last 5 minutes)
+        const alertTime = new Date(alert.CREATED_TS).getTime()
+        const now = new Date().getTime()
+        const isRecent = (now - alertTime) < 5 * 60 * 1000 // 5 minutes
+        
+        // Show if:
+        // 1. It's NOT dismissed
+        // 2. It IS recent
+        // 3. It's a new ID we haven't seen in this session OR it's the first load (lastAlertId is null)
+        if (!isDismissed && isRecent && (lastAlertId === null || alert.ALERT_ID !== lastAlertId)) {
+          setLatestAlert(alert)
+          setShowRiskAlert(true)
+        }
+        
+        // Update last seen alert ID
+        setLastAlertId(alert.ALERT_ID)
+      }
     } catch (error) {
       console.error("Failed to fetch stats:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleDismissAlert = () => {
+    setShowRiskAlert(false)
+    if (latestAlert) {
+      localStorage.setItem('dismissed_alert_id', latestAlert.ALERT_ID)
     }
   }
 
@@ -561,6 +598,88 @@ export default function DashboardPage() {
           </Card>
         </motion.div>
       </main>
+
+      {/* High Risk Alert Notification (Non-blocking Toast) */}
+      <AnimatePresence mode="wait">
+        {showRiskAlert && latestAlert && (
+          <motion.div 
+            key={latestAlert.ALERT_ID}
+            initial={{ opacity: 0, x: 50, y: -20, scale: 0.95 }}
+            animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 50, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+            className="fixed top-20 right-4 z-50 w-full max-w-sm md:max-w-md"
+          >
+            <Card className="border-l-4 border-l-red-600 shadow-2xl bg-white/95 backdrop-blur-xl overflow-hidden">
+              <div className="absolute top-0 right-0 p-2">
+                <Button 
+                  variant="ghost" 
+                  size="icon" 
+                  className="h-6 w-6 text-slate-400 hover:text-slate-600 rounded-full"
+                  onClick={handleDismissAlert}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              
+              <div className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className="flex-shrink-0 p-2 rounded-full bg-red-100 text-red-600 animate-pulse mt-1">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  
+                  <div className="flex-1 min-w-0">
+                    <div className="flex justify-between items-start pr-6">
+                      <h4 className="text-base font-bold text-red-700 leading-tight mb-1">
+                        High Risk Leak Detected
+                      </h4>
+                      <span className="text-[10px] font-mono font-medium text-red-500 bg-red-50 px-1.5 py-0.5 rounded border border-red-100 whitespace-nowrap ml-2">
+                        {new Date(latestAlert.CREATED_TS).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                      </span>
+                    </div>
+                    <p className="text-xs text-red-600/80 mb-3">
+                      Critical anomaly detected in network segment.
+                    </p>
+                    
+                    <div className="space-y-2 bg-red-50/50 rounded-lg p-2 border border-red-100 mb-3">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-red-800 font-medium">Segment:</span>
+                        <span className="font-mono font-bold text-red-700">{latestAlert.SEGMENT_ID}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="text-red-800 font-medium">Probability:</span>
+                        <div className="h-2 flex-1 bg-red-200 rounded-full overflow-hidden">
+                          <div 
+                            className="h-full bg-red-600 rounded-full" 
+                            style={{ width: `${(latestAlert.LEAK_PROBABILITY || 0) * 100}%` }}
+                          />
+                        </div>
+                        <span className="font-bold text-red-700">{((latestAlert.LEAK_PROBABILITY || 0) * 100).toFixed(0)}%</span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <Link href="/technician" className="flex-1">
+                        <Button size="sm" className="w-full bg-red-600 hover:bg-red-700 text-white h-8 text-xs shadow-sm">
+                          View Work Order
+                        </Button>
+                      </Link>
+                      <Button 
+                        variant="outline" 
+                        size="sm"
+                        onClick={handleDismissAlert}
+                        className="flex-1 border-red-200 text-red-700 hover:bg-red-50 h-8 text-xs"
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

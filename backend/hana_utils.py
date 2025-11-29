@@ -357,15 +357,31 @@ def get_summary_stats() -> Dict[str, Any]:
         "SELECT COUNT(*) as count FROM WORK_ORDERS WHERE STATUS = 'COMPLETED'"
     )
     
-    # Count high risk alerts (leak detected = 1)
+    # Count high risk segments (using RISK_CATEGORY='High')
     high_risk = conn.execute_query(
-        "SELECT COUNT(*) as count FROM PREDICTIONS WHERE LEAK_PROBABILITY = 1"
+        "SELECT COUNT(*) as count FROM PREDICTIONS WHERE RISK_CATEGORY = 'High'"
+    )
+    
+    # Get latest high risk alert for popup notifications
+    latest_alert = conn.execute_query(
+        """
+        SELECT TOP 1 
+            a.ALERT_ID, 
+            a.SEGMENT_ID, 
+            a.CREATED_TS,
+            p.LEAK_PROBABILITY
+        FROM ALERTS a
+        JOIN PREDICTIONS p ON a.PRED_ID = p.PRED_ID
+        WHERE p.RISK_CATEGORY = 'High'
+        ORDER BY a.CREATED_TS DESC
+        """
     )
     
     return {
         'open_workorders': open_wo[0]['COUNT'] if open_wo else 0,
         'completed_workorders': completed_wo[0]['COUNT'] if completed_wo else 0,
-        'high_risk_segments': high_risk[0]['COUNT'] if high_risk else 0
+        'high_risk_segments': high_risk[0]['COUNT'] if high_risk else 0,
+        'latest_alert': latest_alert[0] if latest_alert else None
     }
 
 
