@@ -6,18 +6,21 @@ Main API server for water leak detection and maintenance coordination
 from dotenv import load_dotenv
 load_dotenv()  # Load environment variables from .env file
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 import requests
 import os
+import io
+import uuid
 from datetime import datetime
 from typing import Dict, Any
+from werkzeug.utils import secure_filename
 
 from hana_utils import (
     insert_telemetry, insert_prediction, create_alert, create_workorder,
-    update_workorder_status, get_workorders, insert_image, 
+    update_workorder_status, get_workorders, insert_image, get_image_data,
     link_image_to_workorder, get_summary_stats, get_technician_stats,
-    insert_external_request, get_external_requests
+    insert_external_request, get_external_requests, update_workorder_fix_description
 )
 from bpa_client import get_bpa_client
 from odata_service import odata_bp
@@ -50,6 +53,25 @@ def health_check():
         'service': 'SUMNet Backend',
         'timestamp': datetime.utcnow().isoformat()
     })
+
+
+@app.route('/images/<image_id>')
+def serve_image(image_id):
+    """Serve image from database"""
+    try:
+        image_data = get_image_data(image_id)
+        if not image_data:
+            return jsonify({'error': 'Image not found'}), 404
+            
+        return send_file(
+            io.BytesIO(image_data),
+            mimetype='image/jpeg',
+            as_attachment=False,
+            download_name=f"{image_id}.jpg"
+        )
+    except Exception as e:
+        print(f"[ERROR] Failed to serve image: {e}")
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/ingest-telemetry', methods=['POST'])
@@ -253,6 +275,28 @@ def start_workorder(workorder_id):
         return jsonify({'error': str(e)}), 500
 
 
+@app.route('/workorders/<workorder_id>/fix_description', methods=['POST'])
+def update_fix_description(workorder_id):
+    """Update work order fix description"""
+    try:
+        data = request.get_json()
+        description = data.get('description')
+        
+        if description is None:
+            return jsonify({'error': 'Description is required'}), 400
+            
+        update_workorder_fix_description(workorder_id, description)
+        
+        return jsonify({
+            'success': True,
+            'workorder_id': workorder_id,
+            'message': 'Fix description updated'
+        }), 200
+    except Exception as e:
+        print(f"[ERROR] Failed to update fix description: {e}")
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/workorders/<workorder_id>/upload_image', methods=['POST'])
 def upload_image(workorder_id):
     """
@@ -270,10 +314,17 @@ def upload_image(workorder_id):
         if not image_file.filename:
             return jsonify({'error': 'No image file selected'}), 400
         
-        # For demo, we'll use a placeholder URL (in production, upload to blob storage)
-        image_url = f"https://storage.sumnet.com/images/{workorder_id}/{image_file.filename}"
+        # Read file content
+        image_data = image_file.read()
+        image_file.seek(0)  # Reset for AI verification
+        
+        # Generate ID and URL
+        image_id = f"IMG-{uuid.uuid4().hex[:12].upper()}"
+        base_url = request.host_url.rstrip('/')
+        image_url = f"{base_url}/images/{image_id}"
         
         print(f"\n[IMAGE] Uploaded for workorder {workorder_id}: {image_file.filename}")
+        print(f"[IMAGE] Generated URL: {image_url}")
         
         # Run AI verification using the deployed model
         try:
@@ -281,10 +332,12 @@ def upload_image(workorder_id):
             qa_result = verify_pipe_image(image_file.filename, image_file)
             ai_leak_detected = qa_result['leak_detected']
             ai_confidence = qa_result['confidence']
+            ai_raw_probability = qa_result.get('raw_probability', 0.0)
             
             print(f"[IMAGE QA] Filename: {image_file.filename}")
             print(f"[IMAGE QA] Result: {qa_result['result']}")
             print(f"[IMAGE QA] Leak detected: {ai_leak_detected}, Confidence: {ai_confidence:.2f}")
+            print(f"[IMAGE QA] Raw Probability: {ai_raw_probability:.4f}")
             print(f"[IMAGE QA] Message: {qa_result['message']}")
             
         except Exception as e:
@@ -293,6 +346,7 @@ def upload_image(workorder_id):
             # We default to 'False' (no leak) but with low confidence to trigger manual review
             ai_leak_detected = False
             ai_confidence = 0.0 
+            ai_raw_probability = 0.0
             qa_result = {'message': f'AI verification failed: {str(e)}', 'result': 'ERROR'}
         
         # Insert image record
@@ -301,18 +355,26 @@ def upload_image(workorder_id):
             uploaded_by=uploaded_by,
             image_url=image_url,
             ai_leak_detected=ai_leak_detected,
-            ai_confidence=ai_confidence
+            ai_confidence=ai_confidence,
+            image_data=image_data,
+            image_id=image_id
         )
         
         # Link image to workorder
         link_image_to_workorder(workorder_id, image_id)
+        
+        # Update fix description if provided (auto-save on upload)
+        fix_description = request.form.get('fix_description')
+        if fix_description:
+            update_workorder_fix_description(workorder_id, fix_description)
+            print(f"[WORKORDER] {workorder_id} fix description updated during upload")
         
         # Auto-close if QA passed (no leak detected with high confidence)
         if not ai_leak_detected and ai_confidence >= 0.85:
             update_workorder_status(
                 workorder_id, 
                 'COMPLETED',
-                notes=f'Auto-closed: QA verified - {qa_result.get("message", "No leak detected")} (confidence: {ai_confidence:.2f})'
+                notes=f'Auto-closed: QA verified - {qa_result.get("message", "No leak detected")} (Probability: {ai_raw_probability:.1%})'
             )
             status = 'COMPLETED'
             print(f"[WORKORDER] {workorder_id} auto-closed (QA passed)")
@@ -320,7 +382,7 @@ def upload_image(workorder_id):
             update_workorder_status(
                 workorder_id,
                 'NEEDS_REVIEW',
-                notes=f'Manual review required - {qa_result.get("message", "Leak still detected")} (confidence: {ai_confidence:.2f})'
+                notes=f'Manual review required - {qa_result.get("message", "Leak still detected")} (Probability: {ai_raw_probability:.1%})'
             )
             status = 'NEEDS_REVIEW'
             print(f"[WORKORDER] {workorder_id} requires manual review")
@@ -332,6 +394,7 @@ def upload_image(workorder_id):
             'filename': image_file.filename,
             'ai_leak_detected': ai_leak_detected,
             'ai_confidence': ai_confidence,
+            'ai_raw_probability': ai_raw_probability,
             'qa_result': qa_result.get('result'),
             'qa_message': qa_result.get('message'),
             'status': status

@@ -43,16 +43,20 @@ def verify_pipe_image(filename: str, image_file) -> dict:
             
         if response.status_code == 200:
             result = response.json()
-            leak_probability = result.get('leak_probability', 0.0)
             
-            # Determine status based on probability
-            # Probability > 0.5 indicates a leak
-            is_leak = leak_probability > 0.5
-            
-            # Calculate confidence
-            # If leak detected (prob 0.9), confidence is 0.9
-            # If no leak (prob 0.1), confidence is 0.9 (1.0 - 0.1)
-            confidence = leak_probability if is_leak else (1.0 - leak_probability)
+            # Handle new API format with explicit is_leak flag
+            if 'is_leak' in result:
+                is_leak = result['is_leak']
+                leak_probability = result.get('leak_probability', 0.0)
+                no_leak_probability = result.get('no_leak_probability', 0.0)
+                
+                # Confidence is the probability of the predicted class
+                confidence = leak_probability if is_leak else no_leak_probability
+            else:
+                # Fallback for legacy format
+                leak_probability = result.get('leak_probability', 0.0)
+                is_leak = leak_probability > 0.5
+                confidence = leak_probability if is_leak else (1.0 - leak_probability)
             
             status_code = 'LEAK_DETECTED' if is_leak else 'NO_LEAK'
             message = f"AI Analysis: {confidence*100:.1f}% confidence in {status_code.replace('_', ' ')} result"

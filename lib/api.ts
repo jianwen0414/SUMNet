@@ -25,6 +25,8 @@ export interface WorkOrder {
   NOTES?: string
   IMAGE_ID?: string
   LEAK_PROBABILITY: number  // Probability 0.0-1.0 from ML model
+  FIX_DESCRIPTION?: string
+  IMAGE_URL?: string
 }
 
 export interface SummaryStats {
@@ -96,10 +98,13 @@ export const api = {
     return response.json()
   },
 
-  async uploadImage(workorderId: string, imageFile: File, uploadedBy: string) {
+  async uploadImage(workorderId: string, imageFile: File, uploadedBy: string, fixDescription?: string) {
     const formData = new FormData()
     formData.append("image", imageFile)
     formData.append("uploaded_by", uploadedBy)
+    if (fixDescription) {
+      formData.append("fix_description", fixDescription)
+    }
 
     const response = await fetch(`${API_BASE_URL}/workorders/${workorderId}/upload_image`, {
       method: "POST",
@@ -192,6 +197,20 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ department, description }),
+    })
+
+    if (!response.ok) {
+      throw new Error(`API error: ${response.statusText}`)
+    }
+
+    return response.json()
+  },
+
+  async updateFixDescription(workorderId: string, description: string) {
+    const response = await fetch(`${API_BASE_URL}/workorders/${workorderId}/fix_description`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ description }),
     })
 
     if (!response.ok) {

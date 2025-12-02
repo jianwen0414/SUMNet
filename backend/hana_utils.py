@@ -202,8 +202,12 @@ def update_workorder_status(workorder_id: str, status: str, notes: str = None):
         query = "UPDATE WORK_ORDERS SET STATUS = ?, CLOSED_TS = ?, NOTES = ? WHERE WORKORDER_ID = ?"
         params = (status, timestamp, notes or '', workorder_id)
     else:
-        query = "UPDATE WORK_ORDERS SET STATUS = ? WHERE WORKORDER_ID = ?"
-        params = (status, workorder_id)
+        if notes:
+            query = "UPDATE WORK_ORDERS SET STATUS = ?, NOTES = ? WHERE WORKORDER_ID = ?"
+            params = (status, notes, workorder_id)
+        else:
+            query = "UPDATE WORK_ORDERS SET STATUS = ? WHERE WORKORDER_ID = ?"
+            params = (status, workorder_id)
     
     conn = get_hana_connection()
     conn.execute_insert(query, params)
@@ -222,6 +226,9 @@ def get_workorders(assigned_to: Optional[str] = None, status: Optional[str] = No
     Returns:
         List of work orders with leak_probability included
     """
+    # Ensure column exists (lazy migration)
+    ensure_fix_description_column()
+
     # Join work orders with predictions to get leak_probability
     query = """
     SELECT 
@@ -235,10 +242,13 @@ def get_workorders(assigned_to: Optional[str] = None, status: Optional[str] = No
         wo.ASSIGNED_TO,
         wo.NOTES,
         wo.IMAGE_ID,
+        wo.FIX_DESCRIPTION,
+        img.IMAGE_URL,
         COALESCE(p.LEAK_PROBABILITY, 0) AS LEAK_PROBABILITY
     FROM WORK_ORDERS wo
     LEFT JOIN ALERTS a ON wo.ALERT_ID = a.ALERT_ID
     LEFT JOIN PREDICTIONS p ON a.PRED_ID = p.PRED_ID
+    LEFT JOIN IMAGES img ON wo.IMAGE_ID = img.IMAGE_ID
     WHERE 1=1
     """
     params = []
@@ -261,23 +271,77 @@ def get_workorders(assigned_to: Optional[str] = None, status: Optional[str] = No
     return conn.execute_query(query, tuple(params) if params else None)
 
 
+def ensure_fix_description_column():
+    """Ensure FIX_DESCRIPTION column exists in WORK_ORDERS table"""
+    query = "ALTER TABLE WORK_ORDERS ADD (FIX_DESCRIPTION NCLOB)"
+    conn = get_hana_connection()
+    try:
+        # Try to add column, suppress error if it fails (likely exists)
+        conn.execute_insert(query, (), silent=True)
+        print("✓ Added FIX_DESCRIPTION column to WORK_ORDERS")
+    except Exception as e:
+        # Ignore "duplicate column name" error (code 288 or 308 or similar)
+        error_msg = str(e).lower()
+        if "288" not in error_msg and "308" not in error_msg and "duplicate column name" not in error_msg and "column name already exists" not in error_msg:
+            print(f"Warning: Could not add FIX_DESCRIPTION column: {e}")
+
+
+def ensure_image_blob_column():
+    """Ensure IMAGE_DATA column exists in IMAGES table"""
+    query = "ALTER TABLE IMAGES ADD (IMAGE_DATA BLOB)"
+    conn = get_hana_connection()
+    try:
+        conn.execute_insert(query, (), silent=True)
+        print("✓ Added IMAGE_DATA column to IMAGES")
+    except Exception as e:
+        # Ignore duplicate column error
+        error_msg = str(e).lower()
+        if "288" not in error_msg and "308" not in error_msg and "duplicate column name" not in error_msg and "column name already exists" not in error_msg:
+             print(f"Warning: Could not add IMAGE_DATA column: {e}")
+
+
+def update_workorder_fix_description(workorder_id: str, description: str):
+    """Update work order fix description"""
+    query = "UPDATE WORK_ORDERS SET FIX_DESCRIPTION = ? WHERE WORKORDER_ID = ?"
+    conn = get_hana_connection()
+    conn.execute_insert(query, (description, workorder_id))
+
+
+
 def insert_image(workorder_id: str, uploaded_by: str, image_url: str, 
-                 ai_leak_detected: bool, ai_confidence: float) -> str:
+                 ai_leak_detected: bool, ai_confidence: float, image_data: bytes = None, image_id: str = None) -> str:
     """Insert image record with AI analysis"""
-    image_id = f"IMG-{uuid.uuid4().hex[:12].upper()}"
+    # Ensure column exists
+    ensure_image_blob_column()
+
+    if not image_id:
+        image_id = f"IMG-{uuid.uuid4().hex[:12].upper()}"
     timestamp = datetime.utcnow()
     
     query = """
     INSERT INTO IMAGES (IMAGE_ID, WORKORDER_ID, UPLOADED_BY, UPLOADED_TS, 
-                        IMAGE_URL, AI_LEAK_DETECTED, AI_CONFIDENCE)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+                        IMAGE_URL, AI_LEAK_DETECTED, AI_CONFIDENCE, IMAGE_DATA)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """
     
     conn = get_hana_connection()
     conn.execute_insert(query, (image_id, workorder_id, uploaded_by, timestamp,
-                                 image_url, ai_leak_detected, ai_confidence))
+                                 image_url, ai_leak_detected, ai_confidence, image_data))
     
     return image_id
+
+
+def get_image_data(image_id: str) -> bytes:
+    """Retrieve image binary data from HANA"""
+    # Ensure column exists
+    ensure_image_blob_column()
+    
+    query = "SELECT IMAGE_DATA FROM IMAGES WHERE IMAGE_ID = ?"
+    conn = get_hana_connection()
+    result = conn.execute_query(query, (image_id,))
+    if result and result[0]['IMAGE_DATA']:
+        return result[0]['IMAGE_DATA']
+    return None
 
 
 def link_image_to_workorder(workorder_id: str, image_id: str):

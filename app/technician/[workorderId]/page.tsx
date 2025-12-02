@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Droplets, ArrowLeft, Upload, Play, CheckCircle, AlertCircle, Users, Sparkles, Send } from "lucide-react"
+import { Droplets, ArrowLeft, Upload, Play, CheckCircle, AlertCircle, Users, Sparkles, Send, Save } from "lucide-react"
 import Link from "next/link"
 import { api, type WorkOrder } from "@/lib/api"
 import { useToast } from "@/hooks/use-toast"
@@ -29,6 +29,10 @@ export default function WorkOrderDetail() {
   const [uploading, setUploading] = useState(false)
   const [starting, setStarting] = useState(false)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
+
+  // Fix Description State
+  const [fixDescription, setFixDescription] = useState("")
+  const [savingFixDescription, setSavingFixDescription] = useState(false)
 
   // External Request State
   const [showExternalRequest, setShowExternalRequest] = useState(false)
@@ -60,6 +64,9 @@ export default function WorkOrderDetail() {
 
       if (wo) {
         setWorkOrder(wo)
+        if (wo.FIX_DESCRIPTION) {
+          setFixDescription(wo.FIX_DESCRIPTION)
+        }
       } else {
         toast({
           title: "Work order not found",
@@ -98,6 +105,37 @@ export default function WorkOrderDetail() {
       })
     } finally {
       setStarting(false)
+    }
+  }
+
+  const handleSaveFixDescription = async () => {
+    if (!fixDescription.trim()) {
+      toast({
+        title: "Empty Description",
+        description: "Please enter a description of your fix.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSavingFixDescription(true)
+    try {
+      await api.updateFixDescription(workorderId, fixDescription)
+      toast({
+        title: "Description Saved",
+        description: "Your fix description has been updated.",
+      })
+      // Refresh work order
+      await fetchWorkOrder()
+    } catch (error) {
+      console.error("Failed to save fix description:", error)
+      toast({
+        title: "Error",
+        description: "Failed to save fix description.",
+        variant: "destructive",
+      })
+    } finally {
+      setSavingFixDescription(false)
     }
   }
 
@@ -184,18 +222,21 @@ export default function WorkOrderDetail() {
 
     setUploading(true)
     try {
-      const result = await api.uploadImage(workorderId, selectedFile, technicianEmail)
+      // Pass fixDescription to ensure it's saved even if user forgot to click "Save Description"
+      const result = await api.uploadImage(workorderId, selectedFile, technicianEmail, fixDescription)
+      
+      const probabilityPercentage = (result.ai_raw_probability * 100).toFixed(1);
 
       if (result.ai_leak_detected) {
         toast({
           title: "Leak Still Detected",
-          description: `${result.qa_message || "AI detected leak still present. Additional repairs required."}`,
+          description: `${result.qa_message || "AI detected leak still present."} (Probability: ${probabilityPercentage}%)`,
           variant: "destructive",
         })
       } else {
         toast({
           title: "Verification Successful!",
-          description: `${result.qa_message || "QA verification passed! Work order completed."}`,
+          description: `${result.qa_message || "QA verification passed!"} (Probability: ${probabilityPercentage}%)`,
         })
       }
 
@@ -239,6 +280,15 @@ export default function WorkOrderDetail() {
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleString()
   }
+
+  const getProbabilityFromNotes = (notes: string | undefined) => {
+    if (!notes) return null;
+    const match = notes.match(/Probability: (\d+\.?\d*)%/);
+    if (match && match[1]) {
+      return parseFloat(match[1]);
+    }
+    return null;
+  };
 
   if (loading) {
     return (
@@ -486,6 +536,40 @@ export default function WorkOrderDetail() {
               </Card>
             )}
 
+            {/* Fix Description (Personal Notes) */}
+            {(workOrder.STATUS === "IN_PROGRESS" || workOrder.STATUS === "NEEDS_REVIEW") && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Save className="h-5 w-5 text-blue-600" />
+                    Fix Description
+                  </CardTitle>
+                  <CardDescription>Describe the repairs performed (Personal Notes)</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="fix-description">Description</Label>
+                    <Textarea 
+                      id="fix-description"
+                      placeholder="Enter details about the fix..." 
+                      value={fixDescription}
+                      onChange={(e) => setFixDescription(e.target.value)}
+                      className="min-h-[100px]"
+                    />
+                  </div>
+                  <Button 
+                    onClick={handleSaveFixDescription} 
+                    disabled={savingFixDescription || !fixDescription.trim()}
+                    className="w-full"
+                    variant="outline"
+                  >
+                    <Save className="mr-2 h-4 w-4" />
+                    {savingFixDescription ? "Saving..." : "Save Description"}
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+
             {/* Upload Photo for QA */}
             {(workOrder.STATUS === "IN_PROGRESS" || workOrder.STATUS === "NEEDS_REVIEW") && (
               <Card>
@@ -555,6 +639,35 @@ export default function WorkOrderDetail() {
                     <p className="text-orange-800 dark:text-orange-200">
                       The AI-powered quality assurance system detected that the pipe leak is still present in the uploaded repair image.
                     </p>
+                    
+                    {workOrder.NOTES && (
+                      <div className="mt-4 rounded-md bg-background/50 p-3 border border-orange-500/20">
+                        <p className="font-medium text-orange-700 dark:text-orange-300">QA Analysis:</p>
+                        <p className="mt-1 text-xs text-orange-600 dark:text-orange-400">{workOrder.NOTES}</p>
+                        
+                        {(() => {
+                          const prob = getProbabilityFromNotes(workOrder.NOTES);
+                          if (prob !== null) {
+                            return (
+                              <div className="mt-3 space-y-1.5">
+                                <div className="flex justify-between text-xs font-medium text-orange-700">
+                                  <span>Leak Probability</span>
+                                  <span>{prob}%</span>
+                                </div>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-orange-200/50">
+                                  <div 
+                                    className="h-full bg-orange-500 transition-all duration-500 ease-in-out" 
+                                    style={{ width: `${prob}%` }} 
+                                  />
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </div>
+                    )}
+
                     <div className="mt-4 rounded-md bg-background/50 p-3 border border-orange-500/20">
                       <p className="font-medium text-orange-700 dark:text-orange-300">Next Steps:</p>
                       <ul className="mt-2 space-y-1 text-orange-600 dark:text-orange-400 text-xs list-disc list-inside">
@@ -590,11 +703,78 @@ export default function WorkOrderDetail() {
                       <div className="mt-4 rounded-md bg-background/50 p-3 border border-green-500/20">
                         <p className="font-medium text-green-700 dark:text-green-300">Completion Notes:</p>
                         <p className="mt-1 text-xs text-green-600 dark:text-green-400">{workOrder.NOTES}</p>
+                        
+                        {(() => {
+                          const prob = getProbabilityFromNotes(workOrder.NOTES);
+                          if (prob !== null) {
+                            return (
+                              <div className="mt-3 space-y-1.5">
+                                <div className="flex justify-between text-xs font-medium text-green-700">
+                                  <span>Leak Probability</span>
+                                  <span>{prob}%</span>
+                                </div>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-green-200/50">
+                                  <div 
+                                    className="h-full bg-green-500 transition-all duration-500 ease-in-out" 
+                                    style={{ width: `${prob}%` }} 
+                                  />
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </div>
                     )}
                   </div>
                 </CardContent>
               </Card>
+            )}
+
+            {/* Completed Work Order Details (Fix Description & Image) */}
+            {workOrder.STATUS === "COMPLETED" && (
+              <div className="space-y-6">
+                {/* Fix Description Section */}
+                {workOrder.FIX_DESCRIPTION && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <Save className="h-5 w-5 text-blue-600" />
+                        Technician's Fix Description
+                      </CardTitle>
+                      <CardDescription>Details of the repair work performed</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="rounded-md bg-muted/50 p-4 border border-border">
+                        <p className="text-sm text-foreground whitespace-pre-wrap leading-relaxed">{workOrder.FIX_DESCRIPTION}</p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* Verified Image Section */}
+                {workOrder.IMAGE_URL && (
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <CheckCircle className="h-5 w-5 text-green-600" />
+                        Verified Repair Image
+                      </CardTitle>
+                      <CardDescription>Final image verified by AI QA system</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="overflow-hidden rounded-lg border border-border bg-muted/20">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img 
+                          src={workOrder.IMAGE_URL} 
+                          alt="Verified Repair" 
+                          className="h-64 w-full object-cover transition-all hover:scale-105"
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
             )}
           </div>
         </div>
