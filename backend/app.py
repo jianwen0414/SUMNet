@@ -275,10 +275,9 @@ def upload_image(workorder_id):
         
         print(f"\n[IMAGE] Uploaded for workorder {workorder_id}: {image_file.filename}")
         
-        # Use mock image QA service for demonstration
-        # TODO: Replace with actual ML model API call when ready
+        # Run AI verification using the deployed model
         try:
-            # Mock verification based on filename
+            # Verify image using the external AI model
             qa_result = verify_pipe_image(image_file.filename, image_file)
             ai_leak_detected = qa_result['leak_detected']
             ai_confidence = qa_result['confidence']
@@ -289,10 +288,12 @@ def upload_image(workorder_id):
             print(f"[IMAGE QA] Message: {qa_result['message']}")
             
         except Exception as e:
-            print(f"[IMAGE QA] Mock verification error: {e}")
-            # Fallback to default values
+            print(f"[IMAGE QA] Verification error: {e}")
+            # Fallback to default values in case of API failure
+            # We default to 'False' (no leak) but with low confidence to trigger manual review
             ai_leak_detected = False
-            ai_confidence = 0.85
+            ai_confidence = 0.0 
+            qa_result = {'message': f'AI verification failed: {str(e)}', 'result': 'ERROR'}
         
         # Insert image record
         image_id = insert_image(

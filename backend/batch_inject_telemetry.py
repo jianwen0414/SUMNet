@@ -106,24 +106,26 @@ def generate_telemetry_data(segment_id: str, leak_scenario: bool = False) -> Dic
         
         if scenario_type == 'severe':
             # Clear leak - model very confident (95-100%)
-            flow_rate = random.uniform(300, 350)  # Very high flow
-            pressure = random.uniform(1.0, 1.3)   # Very low pressure
-            temperature = random.uniform(32, 35)  # Very high temperature
+            # User calibration: Flow=210, P=1.88, T=25 is already 100%
+            flow_rate = random.uniform(210, 225)  # Reduced from 300+
+            pressure = random.uniform(1.75, 1.85) # Increased from 1.0
+            temperature = random.uniform(25.0, 26.5) # Reduced from 32+
         elif scenario_type == 'moderate':
-            # Moderate leak - model confidence 80-95%
-            flow_rate = random.uniform(210, 240)  # High flow
-            pressure = random.uniform(1.4, 1.65)  # Moderately low pressure
-            temperature = random.uniform(25, 29)  # Elevated temperature
+            # Moderate leak - model confidence 85-95%
+            flow_rate = random.uniform(200, 210)
+            pressure = random.uniform(1.85, 1.92)
+            temperature = random.uniform(24.0, 25.0)
         elif scenario_type == 'borderline':
-            # Borderline leak - model confidence 60-80% (sweet spot)
-            flow_rate = random.uniform(175, 210)  # Moderately high flow
-            pressure = random.uniform(1.7, 1.88)  # Close to threshold
-            temperature = random.uniform(22, 25)  # Slightly elevated
+            # Borderline leak - model confidence 70-85%
+            flow_rate = random.uniform(190, 200)
+            pressure = random.uniform(1.90, 1.98)
+            temperature = random.uniform(23.0, 24.0)
         else:  # subtle
-            # Subtle leak - model less confident 50-70% (based on 70% example)
-            flow_rate = random.uniform(155, 185)  # Slightly elevated flow
-            pressure = random.uniform(1.82, 1.96) # Very close to 2.0 threshold
-            temperature = random.uniform(20, 23)  # Slightly elevated
+            # Subtle leak - model less confident 50-70%
+            # User calibration: Flow=185, P=1.96, T=23 is 69%
+            flow_rate = random.uniform(180, 190)
+            pressure = random.uniform(1.96, 2.05)
+            temperature = random.uniform(22.0, 23.0)
     else:
         # Normal operation with some variation
         scenario_type = random.choice(['optimal', 'acceptable'])

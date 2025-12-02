@@ -1,71 +1,76 @@
 """
-Mock Image QA Service for demonstration
-Returns predetermined results based on image filename
-TODO: Replace with actual ML model when ready
+Image QA Service
+Integrates with Leak Detection Image Classification API
 """
 
-def verify_pipe_image(filename: str, image_data=None) -> dict:
+import os
+import requests
+
+# Configuration
+# Use the URL provided in documentation as default
+DEFAULT_MODEL_URL = "https://leak-detection-914706911529.us-central1.run.app/predict"
+IMAGE_MODEL_URL = os.getenv('IMAGE_MODEL_URL', DEFAULT_MODEL_URL)
+
+def verify_pipe_image(filename: str, image_file) -> dict:
     """
-    Mock image verification - returns predetermined results
+    Verify pipe image using the Leak Detection AI Model
     
     Args:
         filename: Name of uploaded image file
-        image_data: Image file data (not used in mock, but kept for compatibility)
+        image_file: File-like object containing the image
     
     Returns:
-        dict with leak_detected (bool) and confidence (float)
+        dict with leak_detected (bool), confidence (float), result (str), and message (str)
     """
-    filename_lower = filename.lower()
+    print(f"[IMAGE QA] Verifying {filename} against model at {IMAGE_MODEL_URL}")
     
-    # Pipe1.jpg = Leak detected (negative result)
-    if 'pipe1' in filename_lower:
-        return {
-            'leak_detected': True,
-            'confidence': 0.95,
-            'result': 'LEAK_DETECTED',
-            'message': 'Pipe shows signs of leakage (Mock result for Pipe1)'
-        }
-    
-    # Pipe2.jpg = No leak (positive result - fixed)
-    elif 'pipe2' in filename_lower:
-        return {
-            'leak_detected': False,
-            'confidence': 0.92,
-            'result': 'NO_LEAK',
-            'message': 'Pipe appears intact, no leakage detected (Mock result for Pipe2)'
-        }
-    
-    # Default for other images
-    else:
-        return {
-            'leak_detected': False,
-            'confidence': 0.85,
-            'result': 'NO_LEAK',
-            'message': f'Mock verification for {filename}'
-        }
+    try:
+        # Ensure file pointer is at the beginning
+        if hasattr(image_file, 'seek'):
+            image_file.seek(0)
+            
+        # Prepare the file for upload
+        # Note: We need to read the file content to send it
+        files = {'file': (filename, image_file.read(), 'image/jpeg')}
+        
+        # Call the AI model API
+        # Increased timeout to 60s to handle Cloud Run cold starts
+        response = requests.post(IMAGE_MODEL_URL, files=files, timeout=60)
+        
+        # Reset file pointer for subsequent use if needed
+        if hasattr(image_file, 'seek'):
+            image_file.seek(0)
+            
+        if response.status_code == 200:
+            result = response.json()
+            leak_probability = result.get('leak_probability', 0.0)
+            
+            # Determine status based on probability
+            # Probability > 0.5 indicates a leak
+            is_leak = leak_probability > 0.5
+            
+            # Calculate confidence
+            # If leak detected (prob 0.9), confidence is 0.9
+            # If no leak (prob 0.1), confidence is 0.9 (1.0 - 0.1)
+            confidence = leak_probability if is_leak else (1.0 - leak_probability)
+            
+            status_code = 'LEAK_DETECTED' if is_leak else 'NO_LEAK'
+            message = f"AI Analysis: {confidence*100:.1f}% confidence in {status_code.replace('_', ' ')} result"
+            
+            return {
+                'leak_detected': is_leak,
+                'confidence': float(confidence),
+                'result': status_code,
+                'message': message,
+                'raw_probability': leak_probability
+            }
+        else:
+            error_msg = f"Model API returned {response.status_code}: {response.text}"
+            print(f"[IMAGE QA] Error: {error_msg}")
+            raise Exception(error_msg)
+            
+    except Exception as e:
+        print(f"[IMAGE QA] Exception during verification: {e}")
+        # Re-raise to let the caller handle it (or fallback)
+        raise e
 
-
-def verify_with_ml_model(image_file):
-    """
-    Placeholder for actual ML model integration
-    TODO: Implement real image classification model
-    
-    Args:
-        image_file: File object containing the image
-    
-    Returns:
-        dict with leak_detected and confidence
-    """
-    # This function is ready for your actual ML model
-    # When you have the model ready, replace the implementation here
-    
-    # Example structure for future integration:
-    # import tensorflow as tf
-    # model = tf.keras.models.load_model('path/to/model.h5')
-    # prediction = model.predict(preprocess_image(image_file))
-    # return {
-    #     'leak_detected': prediction > 0.5,
-    #     'confidence': float(prediction)
-    # }
-    
-    raise NotImplementedError("ML model not yet implemented")
